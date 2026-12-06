@@ -97,11 +97,35 @@
             </span>
           </button>
 
-          <button class="tool-btn" data-tool="column" type="button" title="Kolon — 2 nokta seç (Kısayol: C)">
+          <button class="tool-btn" data-tool="column" type="button" title="Dikdörtgen Kolon — 2 çapraz köşe seç (Kısayol: C)">
             <span class="swatch swatch-column"></span>
             <span class="tool-meta">
-              <span class="tool-name">Kolon</span>
-              <span class="tool-hint">2 nokta çiz (C)</span>
+              <span class="tool-name">Kolon (Dikdörtgen)</span>
+              <span class="tool-hint">2D alan • 30×60 cm (C)</span>
+            </span>
+          </button>
+
+          <button class="tool-btn" data-tool="column_round" type="button" title="Yuvarlak Kolon — çapın 2 ucuna tıkla (Kısayol: O)">
+            <span class="swatch swatch-column-round"></span>
+            <span class="tool-meta">
+              <span class="tool-name">Yuvarlak Kolon</span>
+              <span class="tool-hint">2D daire • Ø40 cm (O)</span>
+            </span>
+          </button>
+
+          <button class="tool-btn" data-tool="beam" type="button" title="Kiriş — 2 nokta seç (Kısayol: B)">
+            <span class="swatch swatch-beam"></span>
+            <span class="tool-meta">
+              <span class="tool-name">Kiriş</span>
+              <span class="tool-hint">2 nokta • 30×60 cm (B)</span>
+            </span>
+          </button>
+
+          <button class="tool-btn" data-tool="slab" type="button" title="Döşeme — 2 çapraz köşe seç (Kısayol: F)">
+            <span class="swatch swatch-slab"></span>
+            <span class="tool-meta">
+              <span class="tool-name">Döşeme</span>
+              <span class="tool-hint">2 köşe alan • 12 cm (F)</span>
             </span>
           </button>
 
@@ -272,7 +296,7 @@
           <div class="drawer-header">
             <div>
               <h2>Düzenleme &amp; Çizimler</h2>
-              <span class="drawer-sub">Duvar yüzeyi, ölçü, kolon &amp; tuğla</span>
+              <span class="drawer-sub">Duvar, kolon, kiriş, döşeme &amp; boşluk</span>
             </div>
             <button id="drawerCloseBtn" class="drawer-close-btn" type="button" title="Paneli Kapat">×</button>
           </div>
@@ -430,6 +454,62 @@
             <input type="checkbox" id="deductOpeningsToggle" checked />
             <span>Kapı &amp; pencere boşluklarını duvardan düş</span>
           </label>
+
+          <div class="sub-section-title" style="margin-top:10px">Betonarme Varsayılanları</div>
+          <div class="param-grid">
+            <div class="param-field">
+              <label for="defaultColWidthInput">Kolon Eni</label>
+              <div class="input-suffix">
+                <input type="number" id="defaultColWidthInput" value="30" min="5" step="1" />
+                <span>cm</span>
+              </div>
+            </div>
+
+            <div class="param-field">
+              <label for="defaultColDepthInput">Kolon Boyu</label>
+              <div class="input-suffix">
+                <input type="number" id="defaultColDepthInput" value="60" min="5" step="1" />
+                <span>cm</span>
+              </div>
+            </div>
+
+            <div class="param-field">
+              <label for="defaultRoundColDiaInput">Yuvarlak Kolon Çapı</label>
+              <div class="input-suffix">
+                <input type="number" id="defaultRoundColDiaInput" value="40" min="5" step="1" />
+                <span>cm</span>
+              </div>
+            </div>
+
+            <div class="param-field">
+              <label for="defaultSlabThicknessInput">Döşeme Kalınlığı</label>
+              <div class="input-suffix">
+                <input type="number" id="defaultSlabThicknessInput" value="12" min="5" step="1" />
+                <span>cm</span>
+              </div>
+            </div>
+
+            <div class="param-field">
+              <label for="defaultBeamWidthInput">Kiriş Eni</label>
+              <div class="input-suffix">
+                <input type="number" id="defaultBeamWidthInput" value="30" min="5" step="1" />
+                <span>cm</span>
+              </div>
+            </div>
+
+            <div class="param-field">
+              <label for="defaultBeamHeightInput">Kiriş Boyu (Yük.)</label>
+              <div class="input-suffix">
+                <input type="number" id="defaultBeamHeightInput" value="60" min="5" step="1" />
+                <span>cm</span>
+              </div>
+            </div>
+          </div>
+
+          <label class="toggle-row compact" title="Açık olursa kiriş yüksekliğinden döşeme kalınlığı düşülür (örn. 60 cm - 12 cm = 48 cm sarkma kiriş).">
+            <input type="checkbox" id="deductSlabFromBeamToggle" />
+            <span>Kirişten döşeme kalınlığını düş (sarkma hesabı)</span>
+          </label>
         </details>
 
         <!-- 3. Duvar, Kolon & Malzeme Metrajı -->
@@ -456,7 +536,7 @@
           </div>
 
           <!-- Duvar & Boşluk Kırılımı -->
-          <div class="sub-section-title">Duvar, Kolon &amp; Boşluklar</div>
+          <div class="sub-section-title">Yapı Elemanları &amp; Boşluklar</div>
           <div class="breakdown-list">
             <div class="breakdown-row">
               <span class="bd-name"><i class="dot dot-wall"></i> Duvar Yüzeyleri</span>
@@ -467,12 +547,46 @@
               <span class="bd-val" id="columnSummaryVal">—</span>
             </div>
             <div class="breakdown-row">
+              <span class="bd-name"><i class="dot dot-beam"></i> Kirişler (<span id="beamCountVal">0</span> adet)</span>
+              <span class="bd-val" id="beamSummaryVal">—</span>
+            </div>
+            <div class="breakdown-row">
+              <span class="bd-name"><i class="dot dot-slab"></i> Döşemeler (<span id="slabCountVal">0</span> adet)</span>
+              <span class="bd-val" id="slabSummaryVal">—</span>
+            </div>
+            <div class="breakdown-row">
               <span class="bd-name"><i class="dot dot-door"></i> Kapılar (<span id="doorCountVal">0</span> adet)</span>
               <span class="bd-val" id="doorSummaryVal">—</span>
             </div>
             <div class="breakdown-row">
               <span class="bd-name"><i class="dot dot-window"></i> Pencereler (<span id="windowCountVal">0</span> adet)</span>
               <span class="bd-val" id="windowSummaryVal">—</span>
+            </div>
+          </div>
+
+          <!-- Beton Hesabı (Kolon + Kiriş + Döşeme) -->
+          <div class="material-box material-concrete">
+            <div class="material-header">
+              <strong>Beton Hacmi (Betonarme)</strong>
+              <span class="material-note" id="concreteStdNote">30×60 / 12 cm</span>
+            </div>
+            <div class="breakdown-list">
+              <div class="breakdown-row">
+                <span class="bd-name"><i class="dot dot-column"></i> Kolon Betonu</span>
+                <span class="bd-val" id="concreteColVal">—</span>
+              </div>
+              <div class="breakdown-row">
+                <span class="bd-name"><i class="dot dot-beam"></i> Kiriş Betonu</span>
+                <span class="bd-val" id="concreteBeamVal">—</span>
+              </div>
+              <div class="breakdown-row">
+                <span class="bd-name"><i class="dot dot-slab"></i> Döşeme Betonu</span>
+                <span class="bd-val" id="concreteSlabVal">—</span>
+              </div>
+              <div class="breakdown-row breakdown-total">
+                <span class="bd-name">Toplam Beton Hacmi</span>
+                <span class="bd-val highlight-val" id="totalConcreteVal">—</span>
+              </div>
             </div>
           </div>
 

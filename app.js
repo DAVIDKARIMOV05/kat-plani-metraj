@@ -38,11 +38,14 @@
   // Öğe Görsel Tanımları
   // -----------------------------
   const ITEM_STYLES = {
-    reference: { label: 'Referans Duvar', short: 'REF', color: '#9333ea', dotClass: 'dot-reference' },
-    wall:      { label: 'Duvar',          short: 'D',   color: '#dc2626', dotClass: 'dot-wall' },
-    column:    { label: 'Kolon',          short: 'KL',  color: '#334155', dotClass: 'dot-column' },
-    door:      { label: 'Kapı',           short: 'K',   color: '#16a34a', dotClass: 'dot-door' },
-    window:    { label: 'Pencere',        short: 'P',   color: '#0284c7', dotClass: 'dot-window' },
+    reference:    { label: 'Referans Duvar', short: 'REF', color: '#9333ea', dotClass: 'dot-reference' },
+    wall:         { label: 'Duvar',          short: 'D',   color: '#dc2626', dotClass: 'dot-wall' },
+    column:       { label: 'Kolon',          short: 'KL',  color: '#334155', dotClass: 'dot-column' },
+    column_round: { label: 'Yuvarlak Kolon', short: 'KL',  color: '#334155', dotClass: 'dot-column-round' },
+    beam:         { label: 'Kiriş',          short: 'KR',  color: '#d97706', dotClass: 'dot-beam' },
+    slab:         { label: 'Döşeme',         short: 'DŞ',  color: '#0d9488', dotClass: 'dot-slab' },
+    door:         { label: 'Kapı',           short: 'K',   color: '#16a34a', dotClass: 'dot-door' },
+    window:       { label: 'Pencere',        short: 'P',   color: '#0284c7', dotClass: 'dot-window' },
   };
 
   // -----------------------------
@@ -51,7 +54,7 @@
   const state = {
     image: null,
     imageName: '',
-    // 'reference' | 'wall' | 'column' | 'door' | 'window' | 'select' | 'eraser' | 'pan'
+    // 'reference' | 'wall' | 'column' | 'beam' | 'slab' | 'door' | 'window' | 'select' | 'eraser' | 'pan'
     tool: 'reference',
     orthoLock: true,
     snapCorners: true,
@@ -64,9 +67,16 @@
       - Duvar / Referans:
         { id, kind: 'reference' | 'wall', points: [p1, p2], surfaceType: 'int_int'|'int_ext'|'ext_ext',
           thicknessCm, brickType: '10'|'20', heightM: null|number, customLengthM: null|number }
-      - Kolon (2 noktalı çizgi — tuğla/duvar hacmi hariç, alçı & boya alanına dahil):
+      - Kolon (2 noktalı çizgi — tuğladan düşülür, alçı & boyaya dahil + 30x60 cm standart beton kesiti):
         { id, kind: 'column', points: [p1, p2], surfaceType: 'int_int'|'int_ext'|'ext_ext',
-          heightM: null|number, customLengthM: null|number }
+          linkedWallId: null|number, deductMode: 'wall'|'auto'|'none',
+          heightM: null|number, customLengthM: null|number,
+          sectionWidthCm: null|number, sectionDepthCm: null|number }
+      - Kiriş (2 noktalı çizgi — 30x60 cm standart beton kesiti):
+        { id, kind: 'beam', points: [p1, p2], widthCm: null|number, heightCm: null|number, customLengthM: null|number }
+      - Döşeme (2 çapraz köşeli dikdörtgen — 12 cm standart kalınlık):
+        { id, kind: 'slab', points: [p1, p2], thicknessCm: null|number,
+          customWidthM: null|number, customLengthM: null|number, customAreaM2: null|number }
       - Kapı / Pencere:
         { id, kind: 'door' | 'window', points: [p1, p2], linkedWallId: null|number,
           heightM: null|number, customLengthM: null|number }
@@ -88,6 +98,15 @@
     windowHeightM: 1.4,
     paintCoats: 1,
     deductOpenings: true,
+
+    // Betonarme Varsayılanları (Ayarlanabilir)
+    defaultColumnWidthCm: 30,
+    defaultColumnDepthCm: 60,
+    defaultRoundColDiaCm: 40,
+    defaultBeamWidthCm: 30,
+    defaultBeamHeightCm: 60,
+    defaultSlabThicknessCm: 12,
+    deductSlabFromBeam: false,
 
     // Görünüm (Zoom & Pan)
     view: {
@@ -177,6 +196,13 @@
   const windowHeightInput = document.getElementById('windowHeightInput');
   const paintCoatsInput = document.getElementById('paintCoatsInput');
   const deductOpeningsToggle = document.getElementById('deductOpeningsToggle');
+  const defaultColWidthInput = document.getElementById('defaultColWidthInput');
+  const defaultColDepthInput = document.getElementById('defaultColDepthInput');
+  const defaultRoundColDiaInput = document.getElementById('defaultRoundColDiaInput');
+  const defaultBeamWidthInput = document.getElementById('defaultBeamWidthInput');
+  const defaultBeamHeightInput = document.getElementById('defaultBeamHeightInput');
+  const defaultSlabThicknessInput = document.getElementById('defaultSlabThicknessInput');
+  const deductSlabFromBeamToggle = document.getElementById('deductSlabFromBeamToggle');
 
   const copySummaryBtn = document.getElementById('copySummaryBtn');
   const totalWallLengthVal = document.getElementById('totalWallLengthVal');
@@ -187,10 +213,20 @@
   const wallSurfaceBreakdownVal = document.getElementById('wallSurfaceBreakdownVal');
   const columnCountVal = document.getElementById('columnCountVal');
   const columnSummaryVal = document.getElementById('columnSummaryVal');
+  const beamCountVal = document.getElementById('beamCountVal');
+  const beamSummaryVal = document.getElementById('beamSummaryVal');
+  const slabCountVal = document.getElementById('slabCountVal');
+  const slabSummaryVal = document.getElementById('slabSummaryVal');
   const doorCountVal = document.getElementById('doorCountVal');
   const doorSummaryVal = document.getElementById('doorSummaryVal');
   const windowCountVal = document.getElementById('windowCountVal');
   const windowSummaryVal = document.getElementById('windowSummaryVal');
+
+  const concreteStdNote = document.getElementById('concreteStdNote');
+  const concreteColVal = document.getElementById('concreteColVal');
+  const concreteBeamVal = document.getElementById('concreteBeamVal');
+  const concreteSlabVal = document.getElementById('concreteSlabVal');
+  const totalConcreteVal = document.getElementById('totalConcreteVal');
 
   const brick10Val = document.getElementById('brick10Val');
   const brick20Val = document.getElementById('brick20Val');
@@ -211,11 +247,19 @@
     return Math.min(max, Math.max(min, val));
   }
 
+  function parseNum(raw) {
+    if (raw === null || raw === undefined) return NaN;
+    return parseFloat(String(raw).trim().replace(',', '.'));
+  }
+
   function dist(a, b) {
     return Math.hypot(b.x - a.x, b.y - a.y);
   }
 
   function getItemStyle(item) {
+    if (item.kind === 'column' && item.shape === 'round') {
+      return ITEM_STYLES.column_round;
+    }
     return ITEM_STYLES[item.kind] || ITEM_STYLES.wall;
   }
 
@@ -226,6 +270,21 @@
   function getLinePixelLength(item) {
     if (!item.points || item.points.length < 2) return 0;
     return dist(item.points[0], item.points[1]);
+  }
+
+  function getRectBounds(points) {
+    const x1 = Math.min(points[0].x, points[1].x);
+    const y1 = Math.min(points[0].y, points[1].y);
+    const x2 = Math.max(points[0].x, points[1].x);
+    const y2 = Math.max(points[0].y, points[1].y);
+    return { x: x1, y: y1, w: x2 - x1, h: y2 - y1, cx: (x1 + x2) / 2, cy: (y1 + y2) / 2 };
+  }
+
+  function getCircleBounds(points) {
+    const cx = (points[0].x + points[1].x) / 2;
+    const cy = (points[0].y + points[1].y) / 2;
+    const d = dist(points[0], points[1]);
+    return { cx, cy, d, r: d / 2 };
   }
 
   function pointToSegmentDistance(p, a, b) {
@@ -239,6 +298,16 @@
   }
 
   function pointToItemDistance(p, item) {
+    if (item.kind === 'column' && item.shape === 'round') {
+      const c = getCircleBounds(item.points);
+      return Math.max(0, Math.hypot(p.x - c.cx, p.y - c.cy) - c.r);
+    }
+    if (item.kind === 'slab' || item.kind === 'column') {
+      const r = getRectBounds(item.points);
+      const dx = Math.max(r.x - p.x, 0, p.x - (r.x + r.w));
+      const dy = Math.max(r.y - p.y, 0, p.y - (r.y + r.h));
+      return Math.hypot(dx, dy);
+    }
     return pointToSegmentDistance(p, item.points[0], item.points[1]);
   }
 
@@ -251,7 +320,7 @@
   }
 
   function formatVolume(m3) {
-    if (m3 > 0 && m3 < 0.1) return `${m3.toFixed(3)} m³`;
+    if (m3 > 0 && m3 < 1) return `${m3.toFixed(3)} m³`;
     return `${m3.toFixed(2)} m³`;
   }
 
@@ -321,6 +390,163 @@
     return state.wallHeightM;
   }
 
+  function getColumnMetrics(col, mpp, linkedWall) {
+    const shape = col.shape === 'round' ? 'round' : 'rect';
+    const heightM = getEffectiveHeightM(col);
+    const surfaceType = SURFACE_MODES[col.surfaceType] ? col.surfaceType : 'int_ext';
+    const mode = getSurfaceMode(surfaceType);
+    const deductMode = col.deductMode || (col.linkedWallId ? 'wall' : 'none');
+
+    if (shape === 'round') {
+      const c = getCircleBounds(col.points);
+      const autoDiaCm = mpp ? c.d * mpp * 100 : null;
+      const diameterCm = Number.isFinite(col.diameterCm) && col.diameterCm > 0
+        ? col.diameterCm
+        : (autoDiaCm && autoDiaCm > 0 ? autoDiaCm : Math.max(5, Number(state.defaultRoundColDiaCm) || 40));
+      const radiusM = (diameterCm / 100) / 2;
+      const concreteVolM3 = Math.PI * radiusM * radiusM * heightM;
+      const wallSpanM = diameterCm / 100;
+      const lateralAreaM2 = Math.PI * (diameterCm / 100) * heightM;
+      const wallDeductAreaM2 = wallSpanM * heightM;
+
+      let intPaintAreaM2 = 0;
+      let extPaintAreaM2 = 0;
+      if (surfaceType === 'int_int') {
+        intPaintAreaM2 = lateralAreaM2;
+      } else if (surfaceType === 'ext_ext') {
+        extPaintAreaM2 = lateralAreaM2;
+      } else {
+        intPaintAreaM2 = lateralAreaM2 * 0.5;
+        extPaintAreaM2 = lateralAreaM2 * 0.5;
+      }
+
+      return {
+        shape: 'round',
+        heightM,
+        surfaceType,
+        deductMode,
+        widthCm: null,
+        depthCm: null,
+        autoWidthCm: null,
+        autoDepthCm: null,
+        diameterCm,
+        autoDiaCm,
+        concreteVolM3,
+        wallSpanM,
+        wallDeductAreaM2,
+        singleAreaM2: lateralAreaM2 / 2,
+        plasterAreaM2: lateralAreaM2,
+        intPaintAreaM2,
+        extPaintAreaM2,
+        measured: true,
+      };
+    }
+
+    // 2D Dikdörtgen Kolon
+    const r = getRectBounds(col.points);
+    const autoWidthCm = mpp ? r.w * mpp * 100 : null;
+    const autoDepthCm = mpp ? r.h * mpp * 100 : null;
+    const widthCm = Number.isFinite(col.sectionWidthCm) && col.sectionWidthCm > 0
+      ? col.sectionWidthCm
+      : (autoWidthCm && autoWidthCm > 0 ? autoWidthCm : Math.max(5, Number(state.defaultColumnWidthCm) || 30));
+    const depthCm = Number.isFinite(col.sectionDepthCm) && col.sectionDepthCm > 0
+      ? col.sectionDepthCm
+      : (autoDepthCm && autoDepthCm > 0 ? autoDepthCm : Math.max(5, Number(state.defaultColumnDepthCm) || 60));
+
+    const concreteVolM3 = (widthCm / 100) * (depthCm / 100) * heightM;
+
+    let wallSpanM = Math.max(widthCm, depthCm) / 100;
+    if (linkedWall && linkedWall.points && linkedWall.points.length >= 2) {
+      const wdx = Math.abs(linkedWall.points[1].x - linkedWall.points[0].x);
+      const wdy = Math.abs(linkedWall.points[1].y - linkedWall.points[0].y);
+      wallSpanM = wdx >= wdy ? widthCm / 100 : depthCm / 100;
+    }
+
+    const wallDeductAreaM2 = wallSpanM * heightM;
+    let plasterAreaM2 = 0;
+    let intPaintAreaM2 = 0;
+    let extPaintAreaM2 = 0;
+
+    if (deductMode === 'none') {
+      // Bağımsız 4 yüzü açık kolon
+      const lateralAreaM2 = 2 * ((widthCm + depthCm) / 100) * heightM;
+      plasterAreaM2 = lateralAreaM2;
+      if (surfaceType === 'int_int') {
+        intPaintAreaM2 = lateralAreaM2;
+      } else if (surfaceType === 'ext_ext') {
+        extPaintAreaM2 = lateralAreaM2;
+      } else {
+        intPaintAreaM2 = lateralAreaM2 * 0.5;
+        extPaintAreaM2 = lateralAreaM2 * 0.5;
+      }
+    } else {
+      // Duvara gömülü kolon: düşülen duvarın 2 yüzünün yerini alır (çift sayım yok)
+      plasterAreaM2 = wallDeductAreaM2 * (mode.intFaces + mode.extFaces);
+      intPaintAreaM2 = wallDeductAreaM2 * mode.intFaces;
+      extPaintAreaM2 = wallDeductAreaM2 * mode.extFaces;
+    }
+
+    return {
+      shape: 'rect',
+      heightM,
+      surfaceType,
+      deductMode,
+      widthCm,
+      depthCm,
+      autoWidthCm,
+      autoDepthCm,
+      diameterCm: null,
+      autoDiaCm: null,
+      concreteVolM3,
+      wallSpanM,
+      wallDeductAreaM2,
+      singleAreaM2: plasterAreaM2 / 2,
+      plasterAreaM2,
+      intPaintAreaM2,
+      extPaintAreaM2,
+      measured: true,
+    };
+  }
+
+  function getBeamSectionCm(beam) {
+    const widthCm = Number.isFinite(beam.widthCm) && beam.widthCm > 0
+      ? beam.widthCm
+      : Math.max(1, Number(state.defaultBeamWidthCm) || 30);
+    const heightCm = Number.isFinite(beam.heightCm) && beam.heightCm > 0
+      ? beam.heightCm
+      : Math.max(1, Number(state.defaultBeamHeightCm) || 60);
+    const slabDeduct = state.deductSlabFromBeam ? Math.max(0, Number(state.defaultSlabThicknessCm) || 0) : 0;
+    const effectiveHeightCm = Math.max(0, heightCm - slabDeduct);
+    return { widthCm, heightCm, effectiveHeightCm };
+  }
+
+  function getSlabMetrics(slab, mpp) {
+    const r = getRectBounds(slab.points);
+    const autoWidthM = mpp ? r.w * mpp : null;
+    const autoLengthM = mpp ? r.h * mpp : null;
+    const widthM = Number.isFinite(slab.customWidthM) && slab.customWidthM > 0 ? slab.customWidthM : autoWidthM;
+    const lengthM = Number.isFinite(slab.customLengthM) && slab.customLengthM > 0 ? slab.customLengthM : autoLengthM;
+    const hasCustomArea = Number.isFinite(slab.customAreaM2) && slab.customAreaM2 > 0;
+    const areaM2 = hasCustomArea
+      ? slab.customAreaM2
+      : (widthM !== null && lengthM !== null ? widthM * lengthM : null);
+    const thicknessCm = Number.isFinite(slab.thicknessCm) && slab.thicknessCm > 0
+      ? slab.thicknessCm
+      : Math.max(1, Number(state.defaultSlabThicknessCm) || 12);
+    const volM3 = areaM2 !== null ? areaM2 * (thicknessCm / 100) : 0;
+    return {
+      widthM,
+      lengthM,
+      autoWidthM,
+      autoLengthM,
+      areaM2,
+      thicknessCm,
+      volM3,
+      measured: areaM2 !== null,
+      hasCustomArea,
+    };
+  }
+
   function isWallCounted(item) {
     return item.kind === 'wall' || (item.kind === 'reference' && state.includeRefInWalls);
   }
@@ -330,7 +556,7 @@
   }
 
   function getItemDisplayName(item) {
-    const counters = { reference: 0, wall: 0, column: 0, door: 0, window: 0 };
+    const counters = { reference: 0, wall: 0, column: 0, beam: 0, slab: 0, door: 0, window: 0 };
     for (const it of state.items) {
       counters[it.kind] = (counters[it.kind] || 0) + 1;
       if (it.id === item.id) {
@@ -342,7 +568,7 @@
   }
 
   function getItemShortTag(item) {
-    const counters = { reference: 0, wall: 0, column: 0, door: 0, window: 0 };
+    const counters = { reference: 0, wall: 0, column: 0, beam: 0, slab: 0, door: 0, window: 0 };
     for (const it of state.items) {
       counters[it.kind] = (counters[it.kind] || 0) + 1;
       if (it.id === item.id) {
@@ -538,6 +764,9 @@
       tool === 'reference' ||
       tool === 'wall' ||
       tool === 'column' ||
+      tool === 'column_round' ||
+      tool === 'beam' ||
+      tool === 'slab' ||
       tool === 'door' ||
       tool === 'window'
     );
@@ -590,8 +819,14 @@
 
     if (state.pendingFirstPoint) {
       const targetName = ITEM_STYLES[state.tool]?.label || 'Öğe';
-      const orthoInfo = state.orthoLock ? '90° kilit açık (Shift: serbest)' : 'Shift: 90° dik';
-      stageBanner.textContent = `${targetName}: 2. noktaya tıklayın (${orthoInfo}) • İptal: Sağ tık veya ESC`;
+      if (state.tool === 'slab' || state.tool === 'column') {
+        stageBanner.textContent = `${targetName}: 2. çapraz köşeye tıklayın • İptal: Sağ tık veya ESC`;
+      } else if (state.tool === 'column_round') {
+        stageBanner.textContent = `${targetName}: Çapın karşı ucuna (2. nokta) tıklayın • İptal: Sağ tık veya ESC`;
+      } else {
+        const orthoInfo = state.orthoLock ? '90° kilit açık (Shift: serbest)' : 'Shift: 90° dik';
+        stageBanner.textContent = `${targetName}: 2. noktaya tıklayın (${orthoInfo}) • İptal: Sağ tık veya ESC`;
+      }
       return;
     }
 
@@ -600,14 +835,17 @@
     } else if (!mpp) {
       stageBanner.textContent = '2. Adım: Sağ paneldeki "Referans Gerçek Uzunluk" kutusuna ölçüyü girip Enter\'a basın.';
     } else if (state.tool === 'select') {
-      stageBanner.textContent = 'Seç / Düzenle: Bir duvar veya kolona tıklayarak İç-İç / İç-Dış / Dış-Dış yüzey tipini ve ölçülerini ayarlayın.';
+      stageBanner.textContent = 'Seç / Düzenle: Bir duvar, kolon, kiriş, döşeme veya boşluğa tıklayarak ölçülerini düzenleyin.';
     } else if (state.tool === 'eraser') {
       stageBanner.textContent = 'Silgi: Silmek istediğiniz öğenin üzerine tıklayın.';
     } else if (state.tool === 'pan') {
       stageBanner.textContent = 'Kaydır: Planı sürükleyin • Fare tekerleği ile yakınlaştırın.';
     } else {
       const info = ITEM_STYLES[state.tool];
-      stageBanner.textContent = `Aktif: ${info.label} — Başlangıç noktasına (1. nokta) tıklayın • Düzenlemek için Seç (S) veya Düzenle barını açın`;
+      const startHint = (state.tool === 'slab' || state.tool === 'column')
+        ? '1. köşeye tıklayın'
+        : (state.tool === 'column_round' ? 'Çapın 1. kenarına tıklayın' : 'Başlangıç noktasına (1. nokta) tıklayın');
+      stageBanner.textContent = `Aktif: ${info.label} — ${startHint} • Düzenlemek için Seç (S) veya Düzenle barını açın`;
     }
   }
 
@@ -617,7 +855,25 @@
   function getAllSnapPoints() {
     const pts = [];
     for (const it of state.items) {
-      if (it.points && it.points.length >= 2) {
+      if (!it.points || it.points.length < 2) continue;
+      if (it.kind === 'column' && it.shape === 'round') {
+        const c = getCircleBounds(it.points);
+        pts.push(
+          { x: c.cx, y: c.cy },
+          { x: c.cx - c.r, y: c.cy },
+          { x: c.cx + c.r, y: c.cy },
+          { x: c.cx, y: c.cy - c.r },
+          { x: c.cx, y: c.cy + c.r }
+        );
+      } else if (it.kind === 'slab' || it.kind === 'column') {
+        const r = getRectBounds(it.points);
+        pts.push(
+          { x: r.x, y: r.y },
+          { x: r.x + r.w, y: r.y },
+          { x: r.x, y: r.y + r.h },
+          { x: r.x + r.w, y: r.y + r.h }
+        );
+      } else {
         pts.push(it.points[0], it.points[1]);
       }
     }
@@ -644,6 +900,10 @@
     const snappedCorner = findNearestSnapPoint(rawImgPt);
     if (snappedCorner) {
       return { pt: snappedCorner, snapped: snappedCorner };
+    }
+
+    if (state.tool === 'slab' || state.tool === 'column' || state.tool === 'column_round') {
+      return { pt: { x: rawImgPt.x, y: rawImgPt.y }, snapped: null };
     }
 
     const orthoActive = state.orthoLock !== state.shiftPressed;
@@ -675,19 +935,61 @@
     return bestWall;
   }
 
+  function findNearestWallForColumn2D(p1, p2, shape) {
+    let cx, cy, reach;
+    if (shape === 'round') {
+      const c = getCircleBounds([p1, p2]);
+      cx = c.cx;
+      cy = c.cy;
+      reach = c.r;
+    } else {
+      const r = getRectBounds([p1, p2]);
+      cx = r.cx;
+      cy = r.cy;
+      reach = Math.max(r.w, r.h) / 2;
+    }
+    const center = { x: cx, y: cy };
+    const threshold = reach + Math.max(14 / state.view.scale, 10);
+    let bestWall = null;
+    let bestD = threshold;
+
+    for (const it of getAllCountedWalls()) {
+      const d = pointToSegmentDistance(center, it.points[0], it.points[1]);
+      if (d <= bestD) {
+        bestD = d;
+        bestWall = it;
+      }
+    }
+    return bestWall;
+  }
+
   function findItemAt(imgPoint) {
     const threshold = 12 / state.view.scale;
+    // Önce çizgisel öğeleri (kapı, pencere, kolon, kiriş, duvar, referans) öncelikli kontrol et
     let closest = null;
     let minD = threshold;
     for (let i = state.items.length - 1; i >= 0; i--) {
       const it = state.items[i];
+      if (it.kind === 'slab') continue;
       const d = pointToItemDistance(imgPoint, it);
       if (d <= minD) {
         minD = d;
         closest = it;
       }
     }
-    return closest;
+    if (closest) return closest;
+
+    // Çizgi isabet etmezse döşeme alanlarını kontrol et
+    const slabThresh = 8 / state.view.scale;
+    for (let i = state.items.length - 1; i >= 0; i--) {
+      const it = state.items[i];
+      if (it.kind !== 'slab') continue;
+      const d = pointToItemDistance(imgPoint, it);
+      if (d <= slabThresh) {
+        return it;
+      }
+    }
+    return null;
   }
 
   // -----------------------------
@@ -700,6 +1002,8 @@
 
     const walls = getAllCountedWalls();
     const columns = state.items.filter((it) => it.kind === 'column');
+    const beams = state.items.filter((it) => it.kind === 'beam');
+    const slabs = state.items.filter((it) => it.kind === 'slab');
     const doors = state.items.filter((it) => it.kind === 'door');
     const windows = state.items.filter((it) => it.kind === 'window');
 
@@ -792,49 +1096,59 @@
       }
     }
 
-    // 3. Aşama: Kolonları topla — kolonlarda tuğla kullanılmaz, bağlı olduğu duvarın tuğla/hacim hesabından düşülür!
+    // 3. Aşama: 2B Kolonları (Dikdörtgen & Yuvarlak) topla — tuğla hesabından düşülür, beton/alçı/boya hesaplanır!
     const columnStats = new Map();
     let columnTotalLenM = 0;
     let columnTotalAreaSingleM2 = 0;
+    let columnConcreteVolM3 = 0;
     let unlinkedColumnAreaM2 = 0;
     let hasAnyMeasuredCol = false;
 
     for (const col of columns) {
-      const lenM = getEffectiveLengthM(col, mpp);
-      const h = getEffectiveHeightM(col);
-      const surfaceType = SURFACE_MODES[col.surfaceType] ? col.surfaceType : 'int_ext';
-      const deductMode = col.deductMode || (col.linkedWallId ? 'wall' : 'auto');
-      const singleAreaM2 = lenM !== null ? lenM * h : 0;
+      const linkedWall = col.linkedWallId && wallIdSet.has(col.linkedWallId)
+        ? wallStats.get(col.linkedWallId).wall
+        : null;
+      const cm = getColumnMetrics(col, mpp, linkedWall);
 
-      if (lenM !== null) {
-        hasAnyMeasuredCol = true;
-        columnTotalLenM += lenM;
-        columnTotalAreaSingleM2 += singleAreaM2;
-      }
+      hasAnyMeasuredCol = true;
+      columnConcreteVolM3 += cm.concreteVolM3;
+      columnTotalLenM += cm.wallSpanM;
+      columnTotalAreaSingleM2 += cm.singleAreaM2;
 
       const stat = {
         col,
-        lenM: lenM ?? 0,
-        measured: lenM !== null,
-        heightM: h,
-        surfaceType,
-        deductMode,
-        singleAreaM2,
+        shape: cm.shape,
+        lenM: cm.wallSpanM,
+        measured: cm.measured,
+        heightM: cm.heightM,
+        sectionWidthCm: cm.widthCm,
+        sectionDepthCm: cm.depthCm,
+        diameterCm: cm.diameterCm,
+        concreteVolM3: cm.concreteVolM3,
+        surfaceType: cm.surfaceType,
+        deductMode: cm.deductMode,
+        singleAreaM2: cm.singleAreaM2,
+        plasterAreaM2: cm.plasterAreaM2,
+        intPaintAreaM2: cm.intPaintAreaM2,
+        extPaintAreaM2: cm.extPaintAreaM2,
+        plasterKg: 0,
+        intPaintLiters: 0,
+        extPaintLiters: 0,
         deductedVolM3: 0,
         deductedBricks: 0,
         deductedBrickType: null,
       };
       columnStats.set(col.id, stat);
 
-      if (singleAreaM2 > 0 && deductMode !== 'none') {
-        if (deductMode === 'wall' && col.linkedWallId && wallIdSet.has(col.linkedWallId)) {
+      if (cm.wallDeductAreaM2 > 0 && cm.deductMode !== 'none') {
+        if (cm.deductMode === 'wall' && col.linkedWallId && wallIdSet.has(col.linkedWallId)) {
           const ws = wallStats.get(col.linkedWallId);
-          ws.linkedColumnAreaM2 += singleAreaM2;
-          stat.deductedVolM3 = singleAreaM2 * ws.thicknessM;
+          ws.linkedColumnAreaM2 += cm.wallDeductAreaM2;
+          stat.deductedVolM3 = cm.wallDeductAreaM2 * ws.thicknessM;
           stat.deductedBrickType = ws.brickType;
           stat.deductedBricks = Math.round(stat.deductedVolM3 / getBrickUnitVolume(ws.brickType));
-        } else {
-          unlinkedColumnAreaM2 += singleAreaM2;
+        } else if (cm.deductMode === 'auto') {
+          unlinkedColumnAreaM2 += cm.wallDeductAreaM2;
         }
       }
     }
@@ -924,10 +1238,6 @@
 
     // Kolonların kendi sıva/alçı ve boya alanlarını ekle (tuğlaya ve duvar hacmine EKLENMEZ)
     for (const stat of columnStats.values()) {
-      const mode = getSurfaceMode(stat.surfaceType);
-      stat.intPaintAreaM2 = stat.measured ? stat.singleAreaM2 * mode.intFaces : 0;
-      stat.extPaintAreaM2 = stat.measured ? stat.singleAreaM2 * mode.extFaces : 0;
-      stat.plasterAreaM2 = stat.measured ? stat.singleAreaM2 * (mode.intFaces + mode.extFaces) : 0;
       stat.plasterKg = stat.plasterAreaM2 * PLASTER_KG_PER_M2;
       stat.intPaintLiters = stat.intPaintAreaM2 * PAINT_INT_L_PER_M2 * coats;
       stat.extPaintLiters = stat.extPaintAreaM2 * PAINT_EXT_L_PER_M2 * coats;
@@ -937,6 +1247,56 @@
       exteriorPaintAreaM2 += stat.extPaintAreaM2;
       totalPlasterAreaM2 += stat.plasterAreaM2;
     }
+
+    // Kiriş beton hesabı (standart 30×60 cm, ayarlanabilir)
+    const beamStats = new Map();
+    let beamTotalLenM = 0;
+    let beamConcreteVolM3 = 0;
+    let hasAnyMeasuredBeam = false;
+
+    for (const beam of beams) {
+      const lenM = getEffectiveLengthM(beam, mpp);
+      const sec = getBeamSectionCm(beam);
+      const concreteVolM3 = lenM !== null ? lenM * (sec.widthCm / 100) * (sec.effectiveHeightCm / 100) : 0;
+
+      if (lenM !== null) {
+        hasAnyMeasuredBeam = true;
+        beamTotalLenM += lenM;
+        beamConcreteVolM3 += concreteVolM3;
+      }
+
+      beamStats.set(beam.id, {
+        beam,
+        lenM: lenM ?? 0,
+        measured: lenM !== null,
+        widthCm: sec.widthCm,
+        heightCm: sec.heightCm,
+        effectiveHeightCm: sec.effectiveHeightCm,
+        concreteVolM3,
+      });
+    }
+
+    // Döşeme beton hesabı (standart 12 cm kalınlık, ayarlanabilir)
+    const slabStats = new Map();
+    let slabTotalAreaM2 = 0;
+    let slabConcreteVolM3 = 0;
+    let hasAnyMeasuredSlab = false;
+
+    for (const slab of slabs) {
+      const sm = getSlabMetrics(slab, mpp);
+      if (sm.measured) {
+        hasAnyMeasuredSlab = true;
+        slabTotalAreaM2 += sm.areaM2;
+        slabConcreteVolM3 += sm.volM3;
+      }
+      slabStats.set(slab.id, {
+        slab,
+        ...sm,
+        concreteVolM3: sm.volM3,
+      });
+    }
+
+    const totalConcreteVolM3 = columnConcreteVolM3 + beamConcreteVolM3 + slabConcreteVolM3;
 
     // Tuğla adetleri (yalnızca kolonsuz ve boşluksuz net duvar hacminden!)
     const brick10Count = brick10VolM3 > 0 ? Math.ceil(brick10VolM3 / BRICK_10_VOL_M3) : 0;
@@ -949,7 +1309,7 @@
     const totalPaintLiters = intPaintLiters + extPaintLiters;
 
     const calibrated = Boolean(mpp);
-    const hasData = calibrated || hasAnyMeasuredWall || hasAnyMeasuredCol;
+    const hasData = calibrated || hasAnyMeasuredWall || hasAnyMeasuredCol || hasAnyMeasuredBeam || hasAnyMeasuredSlab;
 
     return {
       calibrated,
@@ -960,6 +1320,8 @@
       refLengthM: getReferenceMeters(),
       wallStats,
       columnStats,
+      beamStats,
+      slabStats,
 
       wallCount: walls.length,
       surfaceCounts,
@@ -973,6 +1335,17 @@
       columnCount: columns.length,
       columnTotalLenM,
       columnTotalAreaSingleM2,
+      columnConcreteVolM3,
+
+      beamCount: beams.length,
+      beamTotalLenM,
+      beamConcreteVolM3,
+
+      slabCount: slabs.length,
+      slabTotalAreaM2,
+      slabConcreteVolM3,
+
+      totalConcreteVolM3,
 
       doorCount: doors.length,
       doorTotalLenM,
@@ -1002,8 +1375,7 @@
   // -----------------------------
   // Sağ Panel (Inspector) Güncelleme
   // -----------------------------
-  function updateInspector() {
-    const m = computeMetrics();
+  function updateSummaryAndList(m) {
     const refItem = getReferenceItem();
 
     // 1. Referans Ölçek Kartı
@@ -1026,9 +1398,12 @@
 
     // 3. Metraj & Malzeme Özeti
     columnCountVal.textContent = String(m.columnCount);
+    beamCountVal.textContent = String(m.beamCount);
+    slabCountVal.textContent = String(m.slabCount);
     doorCountVal.textContent = String(m.doorCount);
     windowCountVal.textContent = String(m.windowCount);
     paintCoatNote.textContent = `${m.coats} kat`;
+    concreteStdNote.textContent = `${state.defaultColumnWidthCm}×${state.defaultColumnDepthCm} / Ø${state.defaultRoundColDiaCm} / ${state.defaultSlabThicknessCm} cm`;
 
     wallSurfaceBreakdownVal.textContent =
       `İç-İç: ${m.surfaceCounts.int_int} • İç-Dış: ${m.surfaceCounts.int_ext} • Dış-Dış: ${m.surfaceCounts.ext_ext}`;
@@ -1040,8 +1415,15 @@
       netWallAreaSub.textContent = 'Net tek yüz: —';
 
       columnSummaryVal.textContent = '—';
+      beamSummaryVal.textContent = '—';
+      slabSummaryVal.textContent = '—';
       doorSummaryVal.textContent = '—';
       windowSummaryVal.textContent = '—';
+
+      concreteColVal.textContent = '—';
+      concreteBeamVal.textContent = '—';
+      concreteSlabVal.textContent = '—';
+      totalConcreteVal.textContent = '—';
 
       brick10Val.textContent = '—';
       brick20Val.textContent = '—';
@@ -1059,14 +1441,31 @@
         : `Net tek yüz: ${formatArea(m.totalNetWallAreaSingleM2)}`;
 
       columnSummaryVal.textContent = m.columnCount > 0
-        ? `${formatMeters(m.columnTotalLenM)} (${formatArea(m.columnTotalAreaSingleM2)})`
+        ? `${formatVolume(m.columnConcreteVolM3)} (${m.columnCount} adet)`
+        : '0.00 m³';
+      beamSummaryVal.textContent = m.beamCount > 0
+        ? `${formatMeters(m.beamTotalLenM)} • ${formatVolume(m.beamConcreteVolM3)}`
         : '0.00 m';
+      slabSummaryVal.textContent = m.slabCount > 0
+        ? `${formatArea(m.slabTotalAreaM2)} • ${formatVolume(m.slabConcreteVolM3)}`
+        : '0.00 m²';
       doorSummaryVal.textContent = m.doorCount > 0
         ? `${formatMeters(m.doorTotalLenM)} (${formatArea(m.doorTotalAreaM2)})`
         : '0.00 m';
       windowSummaryVal.textContent = m.windowCount > 0
         ? `${formatMeters(m.windowTotalLenM)} (${formatArea(m.windowTotalAreaM2)})`
         : '0.00 m';
+
+      concreteColVal.textContent = m.columnCount > 0
+        ? `${formatVolume(m.columnConcreteVolM3)} (${m.columnCount} adet)`
+        : '0.00 m³';
+      concreteBeamVal.textContent = m.beamCount > 0
+        ? `${formatVolume(m.beamConcreteVolM3)} (${formatMeters(m.beamTotalLenM)})`
+        : '0.00 m³';
+      concreteSlabVal.textContent = m.slabCount > 0
+        ? `${formatVolume(m.slabConcreteVolM3)} (${formatArea(m.slabTotalAreaM2)})`
+        : '0.00 m³';
+      totalConcreteVal.textContent = formatVolume(m.totalConcreteVolM3);
 
       brick10Val.textContent = m.brick10Count > 0
         ? `${formatInt(m.brick10Count)} adet (${formatVolume(m.brick10VolM3)})`
@@ -1084,8 +1483,54 @@
       totalPaintVal.textContent = formatLiters(m.totalPaintLiters);
     }
 
-    renderSelectedEditor(m);
     renderItemList(m);
+    updateHistoryButtons();
+  }
+
+  function updateInspector() {
+    const m = computeMetrics();
+    updateSummaryAndList(m);
+    renderSelectedEditor(m);
+  }
+
+  // Düzenleyici inputlarına canlı (her tuşta) hacim/metraj güncelleme bağlayıcı
+  function bindLiveInput(inputEl, applyFn, renderLiveNoteFn) {
+    if (!inputEl) return;
+    let pushed = false;
+
+    inputEl.addEventListener('focus', () => {
+      pushed = false;
+    });
+
+    inputEl.addEventListener('input', () => {
+      const v = parseNum(inputEl.value);
+      if (!Number.isFinite(v) || v <= 0) return;
+      if (!pushed) {
+        pushHistory();
+        pushed = true;
+      }
+      applyFn(v);
+      const m = computeMetrics();
+      updateSummaryAndList(m);
+      const liveBox = document.getElementById('edLiveCalc');
+      if (liveBox && renderLiveNoteFn) {
+        liveBox.innerHTML = renderLiveNoteFn(m);
+      }
+      render();
+    });
+
+    inputEl.addEventListener('change', () => {
+      const v = parseNum(inputEl.value);
+      if (Number.isFinite(v) && v > 0) {
+        if (!pushed) {
+          pushHistory();
+          pushed = true;
+        }
+        applyFn(v);
+      }
+      pushed = false;
+      updateAll();
+    });
   }
 
   // -----------------------------
@@ -1106,7 +1551,6 @@
     const mpp = metrics.mpp;
 
     if (item.kind === 'wall' || item.kind === 'reference') {
-      const ws = metrics.wallStats.get(item.id);
       const autoLenM = mpp ? getLinePixelLength(item) * mpp : null;
       const effLenM = getEffectiveLengthM(item, mpp);
       const effHeightM = getEffectiveHeightM(item);
@@ -1115,19 +1559,17 @@
       const isThinWall = item.thicknessCm < 20;
       const isCustomLen = item.kind !== 'reference' && Number.isFinite(item.customLengthM) && item.customLengthM > 0;
 
-      let wallCalcHtml = '';
-      if (ws && ws.measured) {
-        const brickCount = ws.netVolM3 > 0 ? Math.ceil(ws.netVolM3 / getBrickUnitVolume(effBrick)) : 0;
+      const buildWallNote = (m) => {
+        const ws = m.wallStats.get(item.id);
+        if (!ws || !ws.measured) return 'Ölçü bekleniyor.';
+        const b = getEffectiveBrickType(item);
+        const sMode = getSurfaceMode(item.surfaceType);
+        const brickCount = ws.netVolM3 > 0 ? Math.ceil(ws.netVolM3 / getBrickUnitVolume(b)) : 0;
         const wPlasterKg = ws.netAreaM2 * 2 * PLASTER_KG_PER_M2;
-        const wIntPaintL = ws.netAreaM2 * surfMode.intFaces * PAINT_INT_L_PER_M2 * metrics.coats;
-        const wExtPaintL = ws.netAreaM2 * surfMode.extFaces * PAINT_EXT_L_PER_M2 * metrics.coats;
-        wallCalcHtml = `
-          <div class="editor-note editor-note-info">
-            Net Alan: <strong>${formatArea(ws.netAreaM2)}</strong> • Hacim: <strong>${formatVolume(ws.netVolM3)}</strong> •
-            Tuğla (${effBrick}'lik): <strong>${formatInt(brickCount)} adet</strong><br/>
-            Alçı: <strong>${formatKg(wPlasterKg)}</strong> • İç Boya: <strong>${formatLiters(wIntPaintL)}</strong> • Dış Boya: <strong>${formatLiters(wExtPaintL)}</strong>
-          </div>`;
-      }
+        const wIntPaintL = ws.netAreaM2 * sMode.intFaces * PAINT_INT_L_PER_M2 * m.coats;
+        const wExtPaintL = ws.netAreaM2 * sMode.extFaces * PAINT_EXT_L_PER_M2 * m.coats;
+        return `Net Alan: <strong>${formatArea(ws.netAreaM2)}</strong> • Hacim: <strong>${formatVolume(ws.netVolM3)}</strong> • Tuğla (${b}'lik): <strong>${formatInt(brickCount)} adet</strong><br/>Alçı: <strong>${formatKg(wPlasterKg)}</strong> • İç Boya: <strong>${formatLiters(wIntPaintL)}</strong> • Dış Boya: <strong>${formatLiters(wExtPaintL)}</strong>`;
+      };
 
       editorBody.innerHTML = `
         <div class="param-grid">
@@ -1197,10 +1639,9 @@
           ? '<div class="editor-note editor-note-warn">Referans duvar şu an metraj hesabına dahil değil. Dahil etmek için yukarıdaki kutucuğu işaretleyin.</div>'
           : ''}
 
-        ${wallCalcHtml}
+        <div class="editor-note editor-note-info" id="edLiveCalc">${buildWallNote(metrics)}</div>
       `;
 
-      // Yüzey seçimi (İç-İç / İç-Dış / Dış-Dış)
       editorBody.querySelectorAll('[data-ed-surface]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const newSurface = btn.dataset.edSurface;
@@ -1211,9 +1652,9 @@
         });
       });
 
-      const applyThickness = (newThick) => {
-        if (!Number.isFinite(newThick) || newThick < 5) return;
-        pushHistory();
+      const applyThickness = (newThick, withHistory = true) => {
+        if (!Number.isFinite(newThick) || newThick < 1) return;
+        if (withHistory) pushHistory();
         const prevT = item.thicknessCm;
         item.thicknessCm = newThick;
         if (newThick < 20) {
@@ -1224,18 +1665,18 @@
         } else if (prevT < 20 && newThick >= 20) {
           item.brickType = '20';
         }
-        updateAll();
       };
 
-      // Hızlı kalınlık butonları (10 / 15 / 20 cm)
       editorBody.querySelectorAll('[data-ed-thick]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const val = Number(btn.dataset.edThick);
-          if (item.thicknessCm !== val) applyThickness(val);
+          if (item.thicknessCm !== val) {
+            applyThickness(val, true);
+            updateAll();
+          }
         });
       });
 
-      // Tuğla butonları
       editorBody.querySelectorAll('[data-ed-brick]').forEach((btn) => {
         btn.addEventListener('click', () => {
           const chosen = btn.dataset.edBrick;
@@ -1252,12 +1693,7 @@
 
       const edLengthInput = document.getElementById('edLengthInput');
       if (edLengthInput && item.kind !== 'reference') {
-        edLengthInput.addEventListener('change', () => {
-          const v = parseFloat(edLengthInput.value);
-          pushHistory();
-          item.customLengthM = Number.isFinite(v) && v > 0 ? v : null;
-          updateAll();
-        });
+        bindLiveInput(edLengthInput, (v) => { item.customLengthM = v; }, buildWallNote);
       }
 
       const edResetLenBtn = document.getElementById('edResetLenBtn');
@@ -1269,15 +1705,7 @@
         });
       }
 
-      const edHeightInput = document.getElementById('edHeightInput');
-      edHeightInput.addEventListener('change', () => {
-        const v = parseFloat(edHeightInput.value);
-        if (Number.isFinite(v) && v > 0) {
-          pushHistory();
-          item.heightM = v;
-          updateAll();
-        }
-      });
+      bindLiveInput(document.getElementById('edHeightInput'), (v) => { item.heightM = v; }, buildWallNote);
 
       const edResetHeightBtn = document.getElementById('edResetHeightBtn');
       if (edResetHeightBtn) {
@@ -1288,24 +1716,22 @@
         });
       }
 
-      const edThicknessInput = document.getElementById('edThicknessInput');
-      edThicknessInput.addEventListener('change', () => {
-        applyThickness(parseFloat(edThicknessInput.value));
-      });
+      bindLiveInput(document.getElementById('edThicknessInput'), (v) => {
+        applyThickness(v, false);
+      }, buildWallNote);
 
       return;
     }
 
+    // 2B Kolon Düzenleyici (Dikdörtgen & Yuvarlak)
     if (item.kind === 'column') {
-      const colStat = metrics.columnStats.get(item.id);
-      const autoLenM = mpp ? getLinePixelLength(item) * mpp : null;
-      const effLenM = getEffectiveLengthM(item, mpp);
-      const effHeightM = getEffectiveHeightM(item);
+      const shape = item.shape === 'round' ? 'round' : 'rect';
+      const linkedWallObj = item.linkedWallId ? getAllCountedWalls().find((w) => w.id === item.linkedWallId) : null;
+      const cm = getColumnMetrics(item, mpp, linkedWallObj);
       const surfMode = getSurfaceMode(item.surfaceType);
-      const isCustomLen = Number.isFinite(item.customLengthM) && item.customLengthM > 0;
       const countedWalls = getAllCountedWalls();
 
-      const deductMode = item.deductMode || (item.linkedWallId ? 'wall' : 'auto');
+      const deductMode = item.deductMode || (item.linkedWallId ? 'wall' : 'none');
       const curSelectVal = deductMode === 'none'
         ? 'none'
         : (deductMode === 'wall' && item.linkedWallId && countedWalls.some((w) => w.id === item.linkedWallId)
@@ -1319,24 +1745,122 @@
         return `<option value="wall:${w.id}" ${selected}>${wName} (${w.thicknessCm} cm${wLen ? `, ${wLen.toFixed(2)} m` : ''})</option>`;
       }).join('');
 
-      let colCalcHtml = '';
-      if (effLenM !== null) {
-        const singleAreaM2 = effLenM * effHeightM;
-        const cPlasterKg = singleAreaM2 * 2 * PLASTER_KG_PER_M2;
-        const cIntPaintL = singleAreaM2 * surfMode.intFaces * PAINT_INT_L_PER_M2 * metrics.coats;
-        const cExtPaintL = singleAreaM2 * surfMode.extFaces * PAINT_EXT_L_PER_M2 * metrics.coats;
-        const deductLine = colStat && colStat.deductedVolM3 > 0
-          ? `<br/>Tuğladan düşülen: <strong>-${formatVolume(colStat.deductedVolM3)} (-${formatInt(colStat.deductedBricks)} adet ${colStat.deductedBrickType}'lik tuğla)</strong>`
+      const buildColNote = (m) => {
+        const cs = m.columnStats.get(item.id);
+        if (!cs) return '';
+        const dimTitle = cs.shape === 'round'
+          ? `Ø${Math.round(cs.diameterCm)} cm × ${cs.heightM.toFixed(2)} m`
+          : `${Math.round(cs.sectionWidthCm)}×${Math.round(cs.sectionDepthCm)} cm × ${cs.heightM.toFixed(2)} m`;
+        const deductLine = cs.deductedVolM3 > 0
+          ? `<br/>Tuğladan düşülen: <strong>-${formatVolume(cs.deductedVolM3)} (-${formatInt(cs.deductedBricks)} adet ${cs.deductedBrickType}'lik tuğla)</strong>`
           : '';
-        colCalcHtml = `
-          <div class="editor-note editor-note-info">
-            Alan (tek yüz): <strong>${formatArea(singleAreaM2)}</strong> • Alçı (2 yüz): <strong>${formatKg(cPlasterKg)}</strong><br/>
-            İç Boya: <strong>${formatLiters(cIntPaintL)}</strong> • Dış Boya: <strong>${formatLiters(cExtPaintL)}</strong>${deductLine}
-          </div>`;
-      }
+        return `Beton Hacmi (${dimTitle}): <strong>${formatVolume(cs.concreteVolM3)}</strong><br/>Alçı Yüzeyi: <strong>${formatArea(cs.plasterAreaM2)}</strong> (${formatKg(cs.plasterKg)})<br/>İç Boya: <strong>${formatLiters(cs.intPaintLiters)}</strong> • Dış Boya: <strong>${formatLiters(cs.extPaintLiters)}</strong>${deductLine}`;
+      };
+
+      const resizeColVisual = () => {
+        if (!mpp) return;
+        const curM = getColumnMetrics(item, mpp, linkedWallObj);
+        if (curM.shape === 'round') {
+          const c = getCircleBounds(item.points);
+          const halfPx = (curM.diameterCm / 100) / mpp / 2;
+          item.points = [
+            { x: c.cx - halfPx, y: c.cy },
+            { x: c.cx + halfPx, y: c.cy },
+          ];
+        } else {
+          const r = getRectBounds(item.points);
+          const halfW = (curM.widthCm / 100) / mpp / 2;
+          const halfH = (curM.depthCm / 100) / mpp / 2;
+          item.points = [
+            { x: r.cx - halfW, y: r.cy - halfH },
+            { x: r.cx + halfW, y: r.cy + halfH },
+          ];
+        }
+      };
+
+      const dimInputsHtml = shape === 'round'
+        ? `
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edColDia">Çap (Ø)</label>
+              <span>
+                <button type="button" class="mini-reset" id="edColStdBtn">Ø${state.defaultRoundColDiaCm}</button>
+                ${item.diameterCm ? ' <button type="button" class="mini-reset" id="edResetColDia">Oto</button>' : ''}
+              </span>
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edColDia" step="1" min="5" value="${Math.round(cm.diameterCm)}" />
+              <span>cm</span>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="chip-btn ${Math.round(cm.diameterCm) === 30 ? 'active' : ''}" data-ed-cdia="30">30</button>
+              <button type="button" class="chip-btn ${Math.round(cm.diameterCm) === 40 ? 'active' : ''}" data-ed-cdia="40">40</button>
+              <button type="button" class="chip-btn ${Math.round(cm.diameterCm) === 50 ? 'active' : ''}" data-ed-cdia="50">50</button>
+              <button type="button" class="chip-btn ${Math.round(cm.diameterCm) === 60 ? 'active' : ''}" data-ed-cdia="60">60</button>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edColHeight">Yükseklik</label>
+              ${item.heightM ? '<button type="button" class="mini-reset" id="edResetColHeight">Vars.</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edColHeight" step="0.05" min="0.1" value="${cm.heightM.toFixed(2)}" />
+              <span>m</span>
+            </div>
+          </div>
+        `
+        : `
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edColSecW">En (X)</label>
+              <span>
+                <button type="button" class="mini-reset" id="edColStdBtn">${state.defaultColumnWidthCm}×${state.defaultColumnDepthCm}</button>
+                ${item.sectionWidthCm ? ' <button type="button" class="mini-reset" id="edResetColSecW">Oto</button>' : ''}
+              </span>
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edColSecW" step="1" min="5" value="${Math.round(cm.widthCm)}" />
+              <span>cm</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edColSecD">Boy (Y)</label>
+              ${item.sectionDepthCm ? '<button type="button" class="mini-reset" id="edResetColSecD">Oto</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edColSecD" step="1" min="5" value="${Math.round(cm.depthCm)}" />
+              <span>cm</span>
+            </div>
+          </div>
+
+          <div class="param-field param-field-full">
+            <div class="label-with-reset">
+              <label for="edColHeight">Kolon Yüksekliği</label>
+              ${item.heightM ? '<button type="button" class="mini-reset" id="edResetColHeight">Vars.</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edColHeight" step="0.05" min="0.1" value="${cm.heightM.toFixed(2)}" />
+              <span>m</span>
+            </div>
+          </div>
+        `;
 
       editorBody.innerHTML = `
         <div class="param-grid">
+          <div class="param-field param-field-full">
+            <label>Kolon Şekli (2B)</label>
+            <div class="segmented">
+              <button type="button" class="seg-btn ${shape === 'rect' ? 'active' : ''}" data-ed-col-shape="rect">Dikdörtgen</button>
+              <button type="button" class="seg-btn ${shape === 'round' ? 'active' : ''}" data-ed-col-shape="round">Yuvarlak (Ø)</button>
+            </div>
+          </div>
+
+          ${dimInputsHtml}
+
           <div class="param-field param-field-full">
             <label>Kolon Yüzeyi (Boya Seçimi)</label>
             <div class="segmented segmented-3">
@@ -1347,46 +1871,29 @@
             <div class="editor-note editor-note-info" style="margin-top:4px">${surfMode.desc}</div>
           </div>
 
-          <div class="param-field">
-            <div class="label-with-reset">
-              <label for="edColLen">Uzunluk</label>
-              ${isCustomLen ? '<button type="button" class="mini-reset" id="edResetColLen">Oto</button>' : ''}
-            </div>
-            <div class="input-suffix">
-              <input type="number" id="edColLen" step="0.01" min="0.01"
-                value="${effLenM !== null ? effLenM.toFixed(2) : ''}"
-                placeholder="${autoLenM ? autoLenM.toFixed(2) : 'Ölçek yok'}" />
-              <span>m</span>
-            </div>
-          </div>
-
-          <div class="param-field">
-            <div class="label-with-reset">
-              <label for="edColHeight">Yükseklik</label>
-              ${item.heightM ? '<button type="button" class="mini-reset" id="edResetColHeight">Vars.</button>' : ''}
-            </div>
-            <div class="input-suffix">
-              <input type="number" id="edColHeight" step="0.05" min="0.1" value="${effHeightM.toFixed(2)}" />
-              <span>m</span>
-            </div>
-          </div>
-
           <div class="param-field param-field-full">
             <label for="edColWallSelect">Tuğla &amp; Hacimden Düşüleceği Duvar</label>
             <select id="edColWallSelect" class="select-field">
-              <option value="auto" ${curSelectVal === 'auto' ? 'selected' : ''}>Otomatik (Duvarlardan Düş)</option>
               <option value="none" ${curSelectVal === 'none' ? 'selected' : ''}>Bağımsız (Duvardan Düşme)</option>
+              <option value="auto" ${curSelectVal === 'auto' ? 'selected' : ''}>Otomatik (Duvarlardan Düş)</option>
               ${wallOptionsHtml}
             </select>
           </div>
         </div>
 
-        <div class="editor-note editor-note-warn">
-          Kolonlarda tuğla kullanılmaz — bu kolonun hacmi duvar hacminden ve tuğla sayısından düşülür, alanı alçı ve boyaya dahil edilir.
-        </div>
-
-        ${colCalcHtml}
+        <div class="editor-note editor-note-info" id="edLiveCalc">${buildColNote(metrics)}</div>
       `;
+
+      editorBody.querySelectorAll('[data-ed-col-shape]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const nextShape = btn.dataset.edColShape;
+          if (shape === nextShape) return;
+          pushHistory();
+          item.shape = nextShape;
+          resizeColVisual();
+          updateAll();
+        });
+      });
 
       editorBody.querySelectorAll('[data-ed-col-surface]').forEach((btn) => {
         btn.addEventListener('click', () => {
@@ -1398,30 +1905,83 @@
         });
       });
 
-      document.getElementById('edColLen').addEventListener('change', (e) => {
-        const v = parseFloat(e.target.value);
-        pushHistory();
-        item.customLengthM = Number.isFinite(v) && v > 0 ? v : null;
-        updateAll();
-      });
+      if (shape === 'round') {
+        bindLiveInput(document.getElementById('edColDia'), (v) => {
+          item.diameterCm = v;
+          resizeColVisual();
+        }, buildColNote);
 
-      const resetColLen = document.getElementById('edResetColLen');
-      if (resetColLen) {
-        resetColLen.addEventListener('click', () => {
-          pushHistory();
-          item.customLengthM = null;
-          updateAll();
+        editorBody.querySelectorAll('[data-ed-cdia]').forEach((btn) => {
+          btn.addEventListener('click', () => {
+            pushHistory();
+            item.diameterCm = Number(btn.dataset.edCdia);
+            resizeColVisual();
+            updateAll();
+          });
         });
+
+        const stdBtn = document.getElementById('edColStdBtn');
+        if (stdBtn) {
+          stdBtn.addEventListener('click', () => {
+            pushHistory();
+            item.diameterCm = Math.max(5, Number(state.defaultRoundColDiaCm) || 40);
+            resizeColVisual();
+            updateAll();
+          });
+        }
+
+        const resetDia = document.getElementById('edResetColDia');
+        if (resetDia) {
+          resetDia.addEventListener('click', () => {
+            pushHistory();
+            item.diameterCm = null;
+            updateAll();
+          });
+        }
+      } else {
+        bindLiveInput(document.getElementById('edColSecW'), (v) => {
+          item.sectionWidthCm = v;
+          resizeColVisual();
+        }, buildColNote);
+
+        bindLiveInput(document.getElementById('edColSecD'), (v) => {
+          item.sectionDepthCm = v;
+          resizeColVisual();
+        }, buildColNote);
+
+        const stdBtn = document.getElementById('edColStdBtn');
+        if (stdBtn) {
+          stdBtn.addEventListener('click', () => {
+            pushHistory();
+            item.sectionWidthCm = Math.max(5, Number(state.defaultColumnWidthCm) || 30);
+            item.sectionDepthCm = Math.max(5, Number(state.defaultColumnDepthCm) || 60);
+            resizeColVisual();
+            updateAll();
+          });
+        }
+
+        const resetColSecW = document.getElementById('edResetColSecW');
+        if (resetColSecW) {
+          resetColSecW.addEventListener('click', () => {
+            pushHistory();
+            item.sectionWidthCm = null;
+            updateAll();
+          });
+        }
+
+        const resetColSecD = document.getElementById('edResetColSecD');
+        if (resetColSecD) {
+          resetColSecD.addEventListener('click', () => {
+            pushHistory();
+            item.sectionDepthCm = null;
+            updateAll();
+          });
+        }
       }
 
-      document.getElementById('edColHeight').addEventListener('change', (e) => {
-        const v = parseFloat(e.target.value);
-        if (Number.isFinite(v) && v > 0) {
-          pushHistory();
-          item.heightM = v;
-          updateAll();
-        }
-      });
+      bindLiveInput(document.getElementById('edColHeight'), (v) => {
+        item.heightM = v;
+      }, buildColNote);
 
       const resetColH = document.getElementById('edResetColHeight');
       if (resetColH) {
@@ -1451,12 +2011,308 @@
       return;
     }
 
+    // Kiriş Düzenleyici
+    if (item.kind === 'beam') {
+      const autoLenM = mpp ? getLinePixelLength(item) * mpp : null;
+      const effLenM = getEffectiveLengthM(item, mpp);
+      const sec = getBeamSectionCm(item);
+      const isCustomLen = Number.isFinite(item.customLengthM) && item.customLengthM > 0;
+
+      const buildBeamNote = (m) => {
+        const bs = m.beamStats.get(item.id);
+        if (!bs || !bs.measured) return 'Önce referans ölçeği belirleyin veya uzunluğu manuel girin.';
+        const sarkma = state.deductSlabFromBeam ? ` (sarkma: ${bs.heightCm}-${state.defaultSlabThicknessCm} cm)` : '';
+        return `Uzunluk: <strong>${formatMeters(bs.lenM)}</strong> • Kesit: <strong>${bs.widthCm}×${bs.effectiveHeightCm} cm</strong>${sarkma}<br/>Kiriş Betonu: <strong>${formatVolume(bs.concreteVolM3)}</strong>`;
+      };
+
+      const resizeBeamVisual = (newLenM) => {
+        if (!mpp || !Number.isFinite(newLenM) || newLenM <= 0) return;
+        const [p1, p2] = item.points;
+        const curPx = dist(p1, p2);
+        if (curPx <= 0) return;
+        const targetPx = newLenM / mpp;
+        const ux = (p2.x - p1.x) / curPx;
+        const uy = (p2.y - p1.y) / curPx;
+        item.points = [p1, { x: p1.x + ux * targetPx, y: p1.y + uy * targetPx }];
+      };
+
+      editorBody.innerHTML = `
+        <div class="param-grid">
+          <div class="param-field param-field-full">
+            <div class="label-with-reset">
+              <label for="edBeamLen">Kiriş Uzunluğu</label>
+              ${isCustomLen ? '<button type="button" class="mini-reset" id="edResetBeamLen">Oto</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edBeamLen" step="0.01" min="0.01"
+                value="${effLenM !== null ? effLenM.toFixed(2) : ''}"
+                placeholder="${autoLenM ? autoLenM.toFixed(2) : 'Ölçek yok'}" />
+              <span>m</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edBeamW">Kiriş Eni</label>
+              ${item.widthCm ? '<button type="button" class="mini-reset" id="edResetBeamW">Vars.</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edBeamW" step="1" min="5" value="${sec.widthCm}" />
+              <span>cm</span>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="chip-btn ${sec.widthCm === 25 ? 'active' : ''}" data-ed-bw="25">25</button>
+              <button type="button" class="chip-btn ${sec.widthCm === 30 ? 'active' : ''}" data-ed-bw="30">30</button>
+              <button type="button" class="chip-btn ${sec.widthCm === 35 ? 'active' : ''}" data-ed-bw="35">35</button>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edBeamH">Kiriş Boyu (Yük.)</label>
+              ${item.heightCm ? '<button type="button" class="mini-reset" id="edResetBeamH">Vars.</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edBeamH" step="1" min="5" value="${sec.heightCm}" />
+              <span>cm</span>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="chip-btn ${sec.heightCm === 50 ? 'active' : ''}" data-ed-bh="50">50</button>
+              <button type="button" class="chip-btn ${sec.heightCm === 60 ? 'active' : ''}" data-ed-bh="60">60</button>
+              <button type="button" class="chip-btn ${sec.heightCm === 70 ? 'active' : ''}" data-ed-bh="70">70</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="editor-note editor-note-info" id="edLiveCalc">${buildBeamNote(metrics)}</div>
+      `;
+
+      bindLiveInput(document.getElementById('edBeamLen'), (v) => {
+        item.customLengthM = v;
+        resizeBeamVisual(v);
+      }, buildBeamNote);
+
+      const resetBeamLen = document.getElementById('edResetBeamLen');
+      if (resetBeamLen) {
+        resetBeamLen.addEventListener('click', () => {
+          pushHistory();
+          item.customLengthM = null;
+          updateAll();
+        });
+      }
+
+      bindLiveInput(document.getElementById('edBeamW'), (v) => { item.widthCm = v; }, buildBeamNote);
+
+      const resetBeamW = document.getElementById('edResetBeamW');
+      if (resetBeamW) {
+        resetBeamW.addEventListener('click', () => {
+          pushHistory();
+          item.widthCm = null;
+          updateAll();
+        });
+      }
+
+      editorBody.querySelectorAll('[data-ed-bw]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          pushHistory();
+          item.widthCm = Number(btn.dataset.edBw);
+          updateAll();
+        });
+      });
+
+      bindLiveInput(document.getElementById('edBeamH'), (v) => { item.heightCm = v; }, buildBeamNote);
+
+      const resetBeamH = document.getElementById('edResetBeamH');
+      if (resetBeamH) {
+        resetBeamH.addEventListener('click', () => {
+          pushHistory();
+          item.heightCm = null;
+          updateAll();
+        });
+      }
+
+      editorBody.querySelectorAll('[data-ed-bh]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          pushHistory();
+          item.heightCm = Number(btn.dataset.edBh);
+          updateAll();
+        });
+      });
+
+      return;
+    }
+
+    // Döşeme Düzenleyici
+    if (item.kind === 'slab') {
+      const sm = getSlabMetrics(item, mpp);
+      const hasCustomW = Number.isFinite(item.customWidthM) && item.customWidthM > 0;
+      const hasCustomL = Number.isFinite(item.customLengthM) && item.customLengthM > 0;
+
+      const buildSlabNote = (m) => {
+        const ss = m.slabStats.get(item.id);
+        if (!ss || !ss.measured) return 'Önce referans ölçeği belirleyin ya da En/Boy/Alan değerini manuel girin.';
+        return `Alan: <strong>${formatArea(ss.areaM2)}</strong> × Kalınlık: <strong>${ss.thicknessCm} cm</strong> → Döşeme Betonu: <strong>${formatVolume(ss.concreteVolM3)}</strong>`;
+      };
+
+      const resizeSlabVisual = () => {
+        if (!mpp) return;
+        const curSm = getSlabMetrics(item, mpp);
+        if (curSm.widthM && curSm.lengthM && !curSm.hasCustomArea) {
+          const r = getRectBounds(item.points);
+          const halfW = curSm.widthM / mpp / 2;
+          const halfH = curSm.lengthM / mpp / 2;
+          item.points = [
+            { x: r.cx - halfW, y: r.cy - halfH },
+            { x: r.cx + halfW, y: r.cy + halfH },
+          ];
+        }
+      };
+
+      editorBody.innerHTML = `
+        <div class="param-grid">
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edSlabW">En (X)</label>
+              ${hasCustomW ? '<button type="button" class="mini-reset" id="edResetSlabW">Oto</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edSlabW" step="0.01" min="0.05"
+                value="${sm.widthM !== null ? sm.widthM.toFixed(2) : ''}"
+                placeholder="${sm.autoWidthM ? sm.autoWidthM.toFixed(2) : 'Ölçek yok'}" />
+              <span>m</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edSlabL">Boy (Y)</label>
+              ${hasCustomL ? '<button type="button" class="mini-reset" id="edResetSlabL">Oto</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edSlabL" step="0.01" min="0.05"
+                value="${sm.lengthM !== null ? sm.lengthM.toFixed(2) : ''}"
+                placeholder="${sm.autoLengthM ? sm.autoLengthM.toFixed(2) : 'Ölçek yok'}" />
+              <span>m</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edSlabArea">Döşeme Alanı</label>
+              ${sm.hasCustomArea ? '<button type="button" class="mini-reset" id="edResetSlabArea">Oto</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edSlabArea" step="0.01" min="0.01"
+                value="${sm.areaM2 !== null ? sm.areaM2.toFixed(2) : ''}" placeholder="örn. 100" />
+              <span>m²</span>
+            </div>
+          </div>
+
+          <div class="param-field">
+            <div class="label-with-reset">
+              <label for="edSlabThick">Kalınlık</label>
+              ${item.thicknessCm ? '<button type="button" class="mini-reset" id="edResetSlabThick">Vars.</button>' : ''}
+            </div>
+            <div class="input-suffix">
+              <input type="number" id="edSlabThick" step="1" min="5" value="${sm.thicknessCm}" />
+              <span>cm</span>
+            </div>
+            <div class="quick-chips">
+              <button type="button" class="chip-btn ${sm.thicknessCm === 10 ? 'active' : ''}" data-ed-st="10">10</button>
+              <button type="button" class="chip-btn ${sm.thicknessCm === 12 ? 'active' : ''}" data-ed-st="12">12</button>
+              <button type="button" class="chip-btn ${sm.thicknessCm === 15 ? 'active' : ''}" data-ed-st="15">15</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="editor-note editor-note-info" id="edLiveCalc">${buildSlabNote(metrics)}</div>
+      `;
+
+      const edSlabAreaEl = document.getElementById('edSlabArea');
+
+      bindLiveInput(document.getElementById('edSlabW'), (v) => {
+        item.customWidthM = v;
+        item.customAreaM2 = null;
+        resizeSlabVisual();
+        const curSm = getSlabMetrics(item, mpp);
+        if (edSlabAreaEl && curSm.areaM2 !== null) edSlabAreaEl.value = curSm.areaM2.toFixed(2);
+      }, buildSlabNote);
+
+      const resetSlabW = document.getElementById('edResetSlabW');
+      if (resetSlabW) {
+        resetSlabW.addEventListener('click', () => {
+          pushHistory();
+          item.customWidthM = null;
+          updateAll();
+        });
+      }
+
+      bindLiveInput(document.getElementById('edSlabL'), (v) => {
+        item.customLengthM = v;
+        item.customAreaM2 = null;
+        resizeSlabVisual();
+        const curSm = getSlabMetrics(item, mpp);
+        if (edSlabAreaEl && curSm.areaM2 !== null) edSlabAreaEl.value = curSm.areaM2.toFixed(2);
+      }, buildSlabNote);
+
+      const resetSlabL = document.getElementById('edResetSlabL');
+      if (resetSlabL) {
+        resetSlabL.addEventListener('click', () => {
+          pushHistory();
+          item.customLengthM = null;
+          updateAll();
+        });
+      }
+
+      bindLiveInput(edSlabAreaEl, (v) => {
+        item.customAreaM2 = v;
+      }, buildSlabNote);
+
+      const resetSlabArea = document.getElementById('edResetSlabArea');
+      if (resetSlabArea) {
+        resetSlabArea.addEventListener('click', () => {
+          pushHistory();
+          item.customAreaM2 = null;
+          updateAll();
+        });
+      }
+
+      bindLiveInput(document.getElementById('edSlabThick'), (v) => {
+        item.thicknessCm = v;
+      }, buildSlabNote);
+
+      const resetSlabThick = document.getElementById('edResetSlabThick');
+      if (resetSlabThick) {
+        resetSlabThick.addEventListener('click', () => {
+          pushHistory();
+          item.thicknessCm = null;
+          updateAll();
+        });
+      }
+
+      editorBody.querySelectorAll('[data-ed-st]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          pushHistory();
+          item.thicknessCm = Number(btn.dataset.edSt);
+          updateAll();
+        });
+      });
+
+      return;
+    }
+
     // Kapı / Pencere Düzenleyici
     if (item.kind === 'door' || item.kind === 'window') {
       const effLenM = getEffectiveLengthM(item, mpp);
       const effHeightM = getEffectiveHeightM(item);
       const isCustomLen = Number.isFinite(item.customLengthM) && item.customLengthM > 0;
       const countedWalls = getAllCountedWalls();
+
+      const buildOpNote = (m) => {
+        const l = getEffectiveLengthM(item, m.mpp);
+        const h = getEffectiveHeightM(item);
+        return l !== null ? `Boşluk Alanı: <strong>${formatArea(l * h)}</strong>` : 'Ölçek veya genişlik girin.';
+      };
 
       const wallOptionsHtml = countedWalls.map((w) => {
         const wLen = getEffectiveLengthM(w, mpp);
@@ -1504,17 +2360,10 @@
           </div>
         </div>
 
-        ${effLenM !== null
-          ? `<div class="editor-note editor-note-info">Boşluk Alanı: <strong>${formatArea(effLenM * effHeightM)}</strong></div>`
-          : ''}
+        <div class="editor-note editor-note-info" id="edLiveCalc">${buildOpNote(metrics)}</div>
       `;
 
-      document.getElementById('edOpWidth').addEventListener('change', (e) => {
-        const v = parseFloat(e.target.value);
-        pushHistory();
-        item.customLengthM = Number.isFinite(v) && v > 0 ? v : null;
-        updateAll();
-      });
+      bindLiveInput(document.getElementById('edOpWidth'), (v) => { item.customLengthM = v; }, buildOpNote);
 
       const resetOpLen = document.getElementById('edResetOpLen');
       if (resetOpLen) {
@@ -1525,14 +2374,7 @@
         });
       }
 
-      document.getElementById('edOpHeight').addEventListener('change', (e) => {
-        const v = parseFloat(e.target.value);
-        if (Number.isFinite(v) && v > 0) {
-          pushHistory();
-          item.heightM = v;
-          updateAll();
-        }
-      });
+      bindLiveInput(document.getElementById('edOpHeight'), (v) => { item.heightM = v; }, buildOpNote);
 
       const resetOpH = document.getElementById('edResetOpHeight');
       if (resetOpH) {
@@ -1577,30 +2419,50 @@
       let primaryVal = '';
       let subText = '';
 
-      const lenM = getEffectiveLengthM(item, mpp);
-      primaryVal = lenM !== null ? formatMeters(lenM) : `${Math.round(getLinePixelLength(item))} px`;
-
-      if (item.kind === 'wall' || item.kind === 'reference') {
-        const surfLabel = getSurfaceMode(item.surfaceType).label;
-        const brick = getEffectiveBrickType(item);
-        subText = `${surfLabel} • ${item.thicknessCm} cm • h:${getEffectiveHeightM(item).toFixed(2)}m • ${brick}'lik`;
+      if (item.kind === 'slab') {
+        const sm = getSlabMetrics(item, mpp);
+        if (sm.measured) {
+          primaryVal = formatArea(sm.areaM2);
+          const dimStr = sm.widthM && sm.lengthM && !sm.hasCustomArea
+            ? `${sm.widthM.toFixed(2)}×${sm.lengthM.toFixed(2)} m • `
+            : '';
+          subText = `${dimStr}${sm.thicknessCm} cm • ${formatVolume(sm.volM3)}`;
+        } else {
+          const r = getRectBounds(item.points);
+          primaryVal = `${Math.round(r.w)}×${Math.round(r.h)} px`;
+          subText = `${sm.thicknessCm} cm kalınlık`;
+        }
       } else if (item.kind === 'column') {
+        const linkedWall = item.linkedWallId ? getAllCountedWalls().find((w) => w.id === item.linkedWallId) : null;
+        const cm = getColumnMetrics(item, mpp, linkedWall);
         const surfLabel = getSurfaceMode(item.surfaceType).label;
-        const h = getEffectiveHeightM(item);
-        const linkedWall = item.linkedWallId
-          ? getAllCountedWalls().find((x) => x.id === item.linkedWallId)
-          : null;
-        const linkText = item.deductMode === 'none'
-          ? 'Bağımsız'
-          : (linkedWall ? `${getItemShortTag(linkedWall)}'den düşülür` : 'Duvarlardan düşülür');
-        subText = `${surfLabel} • h:${h.toFixed(2)}m • ${linkText}`;
+        if (cm.shape === 'round') {
+          primaryVal = `Ø${Math.round(cm.diameterCm)} cm`;
+          subText = `Yuvarlak • ${formatVolume(cm.concreteVolM3)} • ${surfLabel}`;
+        } else {
+          primaryVal = `${Math.round(cm.widthCm)}×${Math.round(cm.depthCm)} cm`;
+          subText = `Dikdörtgen • ${formatVolume(cm.concreteVolM3)} • ${surfLabel}`;
+        }
       } else {
-        const h = getEffectiveHeightM(item);
-        const linkedWall = item.linkedWallId
-          ? getAllCountedWalls().find((x) => x.id === item.linkedWallId)
-          : null;
-        const linked = linkedWall ? getItemShortTag(linkedWall) : 'Genel';
-        subText = `h: ${h.toFixed(2)} m • ${linked}`;
+        const lenM = getEffectiveLengthM(item, mpp);
+        primaryVal = lenM !== null ? formatMeters(lenM) : `${Math.round(getLinePixelLength(item))} px`;
+
+        if (item.kind === 'wall' || item.kind === 'reference') {
+          const surfLabel = getSurfaceMode(item.surfaceType).label;
+          const brick = getEffectiveBrickType(item);
+          subText = `${surfLabel} • ${item.thicknessCm} cm • h:${getEffectiveHeightM(item).toFixed(2)}m • ${brick}'lik`;
+        } else if (item.kind === 'beam') {
+          const sec = getBeamSectionCm(item);
+          const bVol = lenM !== null ? lenM * (sec.widthCm / 100) * (sec.effectiveHeightCm / 100) : null;
+          subText = `${sec.widthCm}×${sec.effectiveHeightCm} cm${bVol !== null ? ` • ${formatVolume(bVol)}` : ''}`;
+        } else {
+          const h = getEffectiveHeightM(item);
+          const linkedWall = item.linkedWallId
+            ? getAllCountedWalls().find((x) => x.id === item.linkedWallId)
+            : null;
+          const linked = linkedWall ? getItemShortTag(linkedWall) : 'Genel';
+          subText = `h: ${h.toFixed(2)} m • ${linked}`;
+        }
       }
 
       const li = document.createElement('li');
@@ -1737,13 +2599,192 @@
     targetCtx.restore();
   }
 
+  function drawSlabOnContext(targetCtx, item, opts) {
+    const { lineWidth, fontSize, isSelected, isHighlighted, tag, mpp, showLabel, previewOnly } = opts;
+    const r = getRectBounds(item.points);
+    if (r.w < 0.5 && r.h < 0.5) return;
+    const style = ITEM_STYLES.slab;
+
+    targetCtx.save();
+
+    targetCtx.fillStyle = isSelected
+      ? 'rgba(13, 148, 136, 0.24)'
+      : (isHighlighted ? 'rgba(13, 148, 136, 0.20)' : 'rgba(13, 148, 136, 0.12)');
+    targetCtx.fillRect(r.x, r.y, r.w, r.h);
+
+    // İnce çapraz döşeme taraması
+    targetCtx.save();
+    targetCtx.beginPath();
+    targetCtx.rect(r.x, r.y, r.w, r.h);
+    targetCtx.clip();
+    targetCtx.strokeStyle = 'rgba(13, 148, 136, 0.20)';
+    targetCtx.lineWidth = lineWidth * 0.35;
+    const step = Math.max(lineWidth * 5, 16);
+    for (let offset = -r.h; offset < r.w + r.h; offset += step) {
+      targetCtx.beginPath();
+      targetCtx.moveTo(r.x + offset, r.y);
+      targetCtx.lineTo(r.x + offset - r.h, r.y + r.h);
+      targetCtx.stroke();
+    }
+    targetCtx.restore();
+
+    targetCtx.strokeStyle = isSelected ? '#2563eb' : style.color;
+    targetCtx.lineWidth = isSelected ? lineWidth * 1.15 : lineWidth * 0.75;
+    targetCtx.setLineDash([lineWidth * 2.2, lineWidth * 1.4]);
+    targetCtx.strokeRect(r.x, r.y, r.w, r.h);
+    targetCtx.setLineDash([]);
+
+    if (showLabel) {
+      let text = '';
+      if (previewOnly) {
+        if (mpp) {
+          const wM = r.w * mpp;
+          const hM = r.h * mpp;
+          text = `DÖŞEME: ${wM.toFixed(2)}×${hM.toFixed(2)} m (${(wM * hM).toFixed(2)} m²)`;
+        } else {
+          text = `DÖŞEME: ${Math.round(r.w)}×${Math.round(r.h)} px`;
+        }
+      } else {
+        const sm = getSlabMetrics(item, mpp);
+        const areaText = sm.measured ? `${formatArea(sm.areaM2)} • ${sm.thicknessCm}cm` : `${Math.round(r.w)}×${Math.round(r.h)} px`;
+        text = tag ? `${tag}: ${areaText}` : areaText;
+      }
+      drawPillLabel(targetCtx, r.cx, r.cy, text, style.color, fontSize);
+    }
+
+    targetCtx.restore();
+  }
+
+  function drawColumn2DOnContext(targetCtx, item, opts) {
+    const { lineWidth, fontSize, isSelected, isHighlighted, tag, mpp, showLabel, previewOnly } = opts;
+    const shape = item.shape === 'round' ? 'round' : 'rect';
+    const style = ITEM_STYLES.column;
+
+    targetCtx.save();
+
+    if (shape === 'round') {
+      const c = getCircleBounds(item.points);
+      if (c.r < 0.5) {
+        targetCtx.restore();
+        return;
+      }
+
+      if (isSelected || isHighlighted) {
+        targetCtx.beginPath();
+        targetCtx.arc(c.cx, c.cy, c.r + lineWidth * 1.4, 0, Math.PI * 2);
+        targetCtx.fillStyle = isSelected ? 'rgba(37, 99, 235, 0.24)' : 'rgba(15, 23, 42, 0.20)';
+        targetCtx.fill();
+      }
+
+      targetCtx.beginPath();
+      targetCtx.arc(c.cx, c.cy, c.r, 0, Math.PI * 2);
+      targetCtx.fillStyle = 'rgba(51, 65, 85, 0.42)';
+      targetCtx.fill();
+
+      // Daire içi çapraz beton taraması
+      targetCtx.save();
+      targetCtx.beginPath();
+      targetCtx.arc(c.cx, c.cy, c.r, 0, Math.PI * 2);
+      targetCtx.clip();
+      targetCtx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+      targetCtx.lineWidth = lineWidth * 0.4;
+      const step = Math.max(lineWidth * 2.1, 4);
+      for (let offset = -c.d * 2; offset < c.d * 2; offset += step) {
+        targetCtx.beginPath();
+        targetCtx.moveTo(c.cx - c.r + offset, c.cy - c.r);
+        targetCtx.lineTo(c.cx - c.r + offset - c.d, c.cy + c.r);
+        targetCtx.stroke();
+      }
+      targetCtx.restore();
+
+      targetCtx.beginPath();
+      targetCtx.arc(c.cx, c.cy, c.r, 0, Math.PI * 2);
+      targetCtx.strokeStyle = isSelected ? '#2563eb' : style.color;
+      targetCtx.lineWidth = lineWidth * 0.95;
+      if (previewOnly) targetCtx.setLineDash([lineWidth * 2, lineWidth * 1.2]);
+      targetCtx.stroke();
+      targetCtx.setLineDash([]);
+
+      if (showLabel) {
+        let text = '';
+        if (previewOnly) {
+          const dCm = mpp ? Math.round(c.d * mpp * 100) : null;
+          text = dCm ? `YUVARLAK KOLON: Ø${dCm} cm` : `Ø${Math.round(c.d)} px`;
+        } else {
+          const cm = getColumnMetrics(item, mpp, null);
+          const dimText = `Ø${Math.round(cm.diameterCm)} cm • ${formatVolume(cm.concreteVolM3)}`;
+          text = tag ? `${tag}: ${dimText}` : dimText;
+        }
+        drawPillLabel(targetCtx, c.cx, c.cy - c.r - fontSize * 1.1, text, style.color, fontSize);
+      }
+
+      targetCtx.restore();
+      return;
+    }
+
+    // 2D Dikdörtgen Kolon
+    const r = getRectBounds(item.points);
+    if (r.w < 0.5 && r.h < 0.5) {
+      targetCtx.restore();
+      return;
+    }
+
+    if (isSelected || isHighlighted) {
+      const pad = lineWidth * 1.4;
+      targetCtx.fillStyle = isSelected ? 'rgba(37, 99, 235, 0.24)' : 'rgba(15, 23, 42, 0.20)';
+      targetCtx.fillRect(r.x - pad, r.y - pad, r.w + pad * 2, r.h + pad * 2);
+    }
+
+    targetCtx.fillStyle = 'rgba(51, 65, 85, 0.42)';
+    targetCtx.fillRect(r.x, r.y, r.w, r.h);
+
+    targetCtx.save();
+    targetCtx.beginPath();
+    targetCtx.rect(r.x, r.y, r.w, r.h);
+    targetCtx.clip();
+    targetCtx.strokeStyle = 'rgba(15, 23, 42, 0.55)';
+    targetCtx.lineWidth = lineWidth * 0.4;
+    const step = Math.max(lineWidth * 2.1, 4);
+    for (let offset = -r.h; offset < r.w + r.h; offset += step) {
+      targetCtx.beginPath();
+      targetCtx.moveTo(r.x + offset, r.y);
+      targetCtx.lineTo(r.x + offset - r.h, r.y + r.h);
+      targetCtx.stroke();
+    }
+    targetCtx.restore();
+
+    targetCtx.strokeStyle = isSelected ? '#2563eb' : style.color;
+    targetCtx.lineWidth = lineWidth * 0.95;
+    if (previewOnly) targetCtx.setLineDash([lineWidth * 2, lineWidth * 1.2]);
+    targetCtx.strokeRect(r.x, r.y, r.w, r.h);
+    targetCtx.setLineDash([]);
+
+    if (showLabel) {
+      let text = '';
+      if (previewOnly) {
+        if (mpp) {
+          text = `KOLON: ${Math.round(r.w * mpp * 100)}×${Math.round(r.h * mpp * 100)} cm`;
+        } else {
+          text = `KOLON: ${Math.round(r.w)}×${Math.round(r.h)} px`;
+        }
+      } else {
+        const cm = getColumnMetrics(item, mpp, null);
+        const dimText = `${Math.round(cm.widthCm)}×${Math.round(cm.depthCm)} cm • ${formatVolume(cm.concreteVolM3)}`;
+        text = tag ? `${tag}: ${dimText}` : dimText;
+      }
+      drawPillLabel(targetCtx, r.cx, r.y - fontSize * 1.1, text, style.color, fontSize);
+    }
+
+    targetCtx.restore();
+  }
+
   function drawLineItemOnContext(targetCtx, item, opts) {
     const { lineWidth, fontSize, isSelected, isHighlighted, tag, mpp, showLabel, previewOnly } = opts;
     const [p1, p2] = item.points;
     const style = getItemStyle(item);
 
     targetCtx.save();
-    targetCtx.lineCap = item.kind === 'column' ? 'butt' : 'round';
+    targetCtx.lineCap = item.kind === 'column' || item.kind === 'beam' ? 'butt' : 'round';
     targetCtx.lineJoin = 'round';
 
     if (isSelected || isHighlighted) {
@@ -1766,9 +2807,11 @@
     targetCtx.moveTo(p1.x, p1.y);
     targetCtx.lineTo(p2.x, p2.y);
     targetCtx.strokeStyle = style.color;
-    targetCtx.lineWidth = item.kind === 'column' ? lineWidth * 1.35 : lineWidth;
+    targetCtx.lineWidth = item.kind === 'column' ? lineWidth * 1.35 : (item.kind === 'beam' ? lineWidth * 1.15 : lineWidth);
     if (item.kind === 'reference' || previewOnly) {
       targetCtx.setLineDash([lineWidth * 2.5, lineWidth * 1.4]);
+    } else if (item.kind === 'beam') {
+      targetCtx.setLineDash([lineWidth * 3.2, lineWidth * 1.1, lineWidth * 0.9, lineWidth * 1.1]);
     }
     targetCtx.stroke();
     targetCtx.setLineDash([]);
@@ -1797,9 +2840,9 @@
       if (!previewOnly && (item.kind === 'wall' || item.kind === 'reference')) {
         const surfShort = getSurfaceMode(item.surfaceType).label;
         extra = ` • ${item.thicknessCm}cm • ${surfShort}`;
-      } else if (!previewOnly && item.kind === 'column') {
-        const surfShort = getSurfaceMode(item.surfaceType).label;
-        extra = ` • ${surfShort}`;
+      } else if (!previewOnly && item.kind === 'beam') {
+        const sec = getBeamSectionCm(item);
+        extra = ` • ${sec.widthCm}×${sec.effectiveHeightCm}cm`;
       }
       const text = tag ? `${tag}: ${lenStr}${extra}` : `${lenStr}${extra}`;
       const midX = (p1.x + p2.x) / 2;
@@ -1842,6 +2885,7 @@
     const fontSize = 11.5 * invScale;
 
     const orderRank = (it) => {
+      if (it.kind === 'slab') return 0;
       if (it.kind === 'reference' || it.kind === 'wall') return 1;
       return 2;
     };
@@ -1851,7 +2895,7 @@
       const isSelected = item.id === state.selectedItemId;
       const isHighlighted = item.id === state.hoveredItemId || item.id === state.listHoveredItemId;
       const tag = getItemShortTag(item);
-      drawLineItemOnContext(ctx, item, {
+      const opts = {
         lineWidth,
         fontSize,
         isSelected,
@@ -1860,7 +2904,14 @@
         mpp,
         showLabel: state.showLabels || isSelected || isHighlighted,
         previewOnly: false,
-      });
+      };
+      if (item.kind === 'slab') {
+        drawSlabOnContext(ctx, item, opts);
+      } else if (item.kind === 'column') {
+        drawColumn2DOnContext(ctx, item, opts);
+      } else {
+        drawLineItemOnContext(ctx, item, opts);
+      }
     }
 
     // 2-nokta canlı önizleme
@@ -1869,20 +2920,48 @@
       const resolved = resolveSecondPoint(p1, state.cursorImgPoint);
       const p2 = resolved.pt;
 
-      const previewLine = {
-        kind: state.tool,
-        points: [p1, p2],
-      };
-      drawLineItemOnContext(ctx, previewLine, {
-        lineWidth,
-        fontSize,
-        isSelected: false,
-        isHighlighted: false,
-        tag: '',
-        mpp,
-        showLabel: true,
-        previewOnly: true,
-      });
+      if (state.tool === 'slab') {
+        drawSlabOnContext(ctx, { kind: 'slab', points: [p1, p2] }, {
+          lineWidth,
+          fontSize,
+          isSelected: false,
+          isHighlighted: false,
+          tag: '',
+          mpp,
+          showLabel: true,
+          previewOnly: true,
+        });
+      } else if (state.tool === 'column' || state.tool === 'column_round') {
+        drawColumn2DOnContext(ctx, {
+          kind: 'column',
+          shape: state.tool === 'column_round' ? 'round' : 'rect',
+          points: [p1, p2],
+        }, {
+          lineWidth,
+          fontSize,
+          isSelected: false,
+          isHighlighted: false,
+          tag: '',
+          mpp,
+          showLabel: true,
+          previewOnly: true,
+        });
+      } else {
+        const previewLine = {
+          kind: state.tool,
+          points: [p1, p2],
+        };
+        drawLineItemOnContext(ctx, previewLine, {
+          lineWidth,
+          fontSize,
+          isSelected: false,
+          isHighlighted: false,
+          tag: '',
+          mpp,
+          showLabel: true,
+          previewOnly: true,
+        });
+      }
 
       ctx.save();
       ctx.beginPath();
@@ -1932,8 +3011,11 @@
     const lineWidth = Math.max(2, state.penWidth * baseUnit * 0.9);
     const fontSize = Math.max(12, Math.round(12.5 * baseUnit));
 
-    for (const item of state.items) {
-      drawLineItemOnContext(octx, item, {
+    const orderRank = (it) => (it.kind === 'slab' ? 0 : (it.kind === 'reference' || it.kind === 'wall' ? 1 : 2));
+    const orderedItems = [...state.items].sort((a, b) => orderRank(a) - orderRank(b));
+
+    for (const item of orderedItems) {
+      const opts = {
         lineWidth,
         fontSize,
         isSelected: false,
@@ -1942,7 +3024,14 @@
         mpp,
         showLabel: state.showLabels,
         previewOnly: false,
-      });
+      };
+      if (item.kind === 'slab') {
+        drawSlabOnContext(octx, item, opts);
+      } else if (item.kind === 'column') {
+        drawColumn2DOnContext(octx, item, opts);
+      } else {
+        drawLineItemOnContext(octx, item, opts);
+      }
     }
 
     const link = document.createElement('a');
@@ -1979,12 +3068,14 @@
     const totalBricks = m.brick10Count + m.brick20Count;
     const countedWalls = getAllCountedWalls();
     const columns = state.items.filter((it) => it.kind === 'column');
+    const beams = state.items.filter((it) => it.kind === 'beam');
+    const slabs = state.items.filter((it) => it.kind === 'slab');
     const openings = state.items.filter((it) => it.kind === 'door' || it.kind === 'window');
 
     const rows = [];
 
     // BÖLÜM 1: GENEL METRAJ ÖZETİ
-    rows.push(csvRow(['KAT PLANI DETAYLI METRAJ VE MALZEME RAPORU']));
+    rows.push(csvRow(['KAT PLANI DETAYLI METRAJ, BETONARME VE MALZEME RAPORU']));
     rows.push(csvRow(['Plan Dosyası', state.imageName || 'Belirtilmedi', 'Tarih', nowStr]));
     rows.push(csvRow(['Referans Duvar (m)', m.refLengthM ? csvNum(m.refLengthM, 2) : 'Manuel', 'Ölçek (px/m)', m.pxPerMeter ? csvNum(m.pxPerMeter, 2) : '-']));
     rows.push('');
@@ -1997,13 +3088,20 @@
     rows.push(csvRow(['Düşülen Kolon Alanı (Tuğladan)', csvNum(m.totalDeductedColumnAreaM2, 2), 'm²', 'Kolonlarda tuğla kullanılmaz']));
     rows.push(csvRow(['Net Duvar Alanı (Tek Yüz - Tuğlalı)', csvNum(m.totalNetWallAreaSingleM2, 2), 'm²', '']));
     rows.push(csvRow(['Net Duvar Hacmi (Tuğlalı)', csvNum(m.totalNetWallVolM3, 3), 'm³', 'Tuğla hesabına esas hacim']));
-    rows.push(csvRow(['Kolon Sayısı', m.columnCount, 'adet', `Toplam uzunluk: ${csvNum(m.columnTotalLenM, 2)} m | Tek yüz alan: ${csvNum(m.columnTotalAreaSingleM2, 2)} m²`]));
+    rows.push(csvRow(['Kolon Sayısı', m.columnCount, 'adet', `Çizim uzunluğu: ${csvNum(m.columnTotalLenM, 2)} m | Beton: ${csvNum(m.columnConcreteVolM3, 3)} m³`]));
+    rows.push(csvRow(['Kiriş Sayısı', m.beamCount, 'adet', `Toplam uzunluk: ${csvNum(m.beamTotalLenM, 2)} m | Beton: ${csvNum(m.beamConcreteVolM3, 3)} m³`]));
+    rows.push(csvRow(['Döşeme Sayısı', m.slabCount, 'adet', `Toplam alan: ${csvNum(m.slabTotalAreaM2, 2)} m² | Beton: ${csvNum(m.slabConcreteVolM3, 3)} m³`]));
+    rows.push(csvRow(['Toplam Beton Hacmi (Kolon+Kiriş+Döşeme)', csvNum(m.totalConcreteVolM3, 3), 'm³', `Kolon: ${csvNum(m.columnConcreteVolM3, 3)} + Kiriş: ${csvNum(m.beamConcreteVolM3, 3)} + Döşeme: ${csvNum(m.slabConcreteVolM3, 3)}`]));
     rows.push(csvRow(['Kapı Sayısı', m.doorCount, 'adet', `Toplam genişlik: ${csvNum(m.doorTotalLenM, 2)} m | Boşluk: ${csvNum(m.doorTotalAreaM2, 2)} m²`]));
     rows.push(csvRow(['Pencere Sayısı', m.windowCount, 'adet', `Toplam genişlik: ${csvNum(m.windowTotalLenM, 2)} m | Boşluk: ${csvNum(m.windowTotalAreaM2, 2)} m²`]));
     rows.push('');
 
-    // BÖLÜM 2: MALZEME İHTİYAÇ ÖZETİ
-    rows.push(csvRow(['2. MALZEME İHTİYAÇ ÖZETİ', 'Miktar', 'Birim', 'Esas Alan / Hacim', 'Hesap Sabiti']));
+    // BÖLÜM 2: MALZEME & BETON İHTİYAÇ ÖZETİ
+    rows.push(csvRow(['2. BETON VE MALZEME İHTİYAÇ ÖZETİ', 'Miktar', 'Birim', 'Esas Alan / Hacim', 'Hesap Sabiti']));
+    rows.push(csvRow(['Kolon Betonu', csvNum(m.columnConcreteVolM3, 3), 'm³', `${m.columnCount} adet kolon`, `Varsayılan ${state.defaultColumnWidthCm}×${state.defaultColumnDepthCm} cm`]));
+    rows.push(csvRow(['Kiriş Betonu', csvNum(m.beamConcreteVolM3, 3), 'm³', `${m.beamCount} adet (${csvNum(m.beamTotalLenM, 2)} m)`, `Varsayılan ${state.defaultBeamWidthCm}×${state.defaultBeamHeightCm} cm${state.deductSlabFromBeam ? ' (sarkma)' : ''}`]));
+    rows.push(csvRow(['Döşeme Betonu', csvNum(m.slabConcreteVolM3, 3), 'm³', `${m.slabCount} adet (${csvNum(m.slabTotalAreaM2, 2)} m²)`, `Varsayılan ${state.defaultSlabThicknessCm} cm kalınlık`]));
+    rows.push(csvRow(['TOPLAM BETON HACMİ', csvNum(m.totalConcreteVolM3, 3), 'm³', 'Kolon + Kiriş + Döşeme', 'Toplam betonarme beton']));
     rows.push(csvRow(["10'luk Tuğla", m.brick10Count, 'adet', `${csvNum(m.brick10VolM3, 3)} m³`, '0,00361 m³/adet (<20 cm duvarlar)']));
     rows.push(csvRow(["20'lik Tuğla", m.brick20Count, 'adet', `${csvNum(m.brick20VolM3, 3)} m³`, '0,016 m³/adet (>=20 cm duvarlar)']));
     rows.push(csvRow(['Toplam Tuğla', totalBricks, 'adet', `${csvNum(m.totalNetWallVolM3, 3)} m³`, 'Kolonlar hariç']));
@@ -2082,12 +3180,12 @@
     ]));
     rows.push('');
 
-    // BÖLÜM 4: KOLON BAZLI DETAYLI CETVEL
-    rows.push(csvRow(['4. KOLON BAZLI DETAYLI METRAJ (Tuğla Hariç, Alçı & Boyaya Dahil)']));
+    // BÖLÜM 4: KOLON BAZLI DETAYLI CETVEL (Dikdörtgen & Yuvarlak Beton Hacmi + Alçı & Boya)
+    rows.push(csvRow(['4. KOLON BAZLI DETAYLI METRAJ VE BETON HACMİ']));
     rows.push(csvRow([
-      'Kod', 'Ad', 'Yüzey Tipi', 'Uzunluk (m)', 'Yükseklik (m)', 'Tek Yüz Alan (m²)',
+      'Kod', 'Ad', 'Şekil', 'Yüzey Tipi', 'En (cm)', 'Boy (cm)', 'Çap Ø (cm)', 'Yükseklik (m)', 'Kolon Betonu (m³)',
       'Düşüldüğü Duvar', 'Tuğladan Düşülen Hacim (m³)', 'Düşülen Tuğla (adet)',
-      'Alçı Yüzeyi 2 Yüz (m²)', 'Alçı (kg)',
+      'Alçı Yüzeyi (m²)', 'Alçı (kg)',
       'İç Boya Alanı (m²)', 'İç Boya (L)', 'Dış Boya Alanı (m²)', 'Dış Boya (L)',
     ]));
 
@@ -2122,10 +3220,13 @@
       rows.push(csvRow([
         getItemShortTag(col),
         getItemDisplayName(col),
+        cs.shape === 'round' ? 'Yuvarlak' : 'Dikdörtgen',
         getSurfaceMode(cs.surfaceType).label,
-        csvNum(cs.lenM, 2),
+        cs.shape === 'round' ? '-' : csvNum(cs.sectionWidthCm, 0),
+        cs.shape === 'round' ? '-' : csvNum(cs.sectionDepthCm, 0),
+        cs.shape === 'round' ? csvNum(cs.diameterCm, 0) : '-',
         csvNum(cs.heightM, 2),
-        csvNum(cs.singleAreaM2, 2),
+        csvNum(cs.concreteVolM3, 3),
         linkLabel,
         csvNum(cs.deductedVolM3, 3),
         cs.deductedBricks,
@@ -2139,9 +3240,8 @@
     }
 
     rows.push(csvRow([
-      'TOPLAM', `${m.columnCount} kolon`, '-',
-      csvNum(m.columnTotalLenM, 2), '-',
-      csvNum(m.columnTotalAreaSingleM2, 2), '-',
+      'TOPLAM', `${m.columnCount} kolon`, '-', '-', '-', '-', '-', '-',
+      csvNum(m.columnConcreteVolM3, 3), '-',
       csvNum(colDeductVolSum, 3), colDeductBrickSum,
       csvNum(colPlasterAreaSum, 2), csvNum(colPlasterKgSum, 1),
       csvNum(colIntAreaSum, 2), csvNum(colIntLSum, 2),
@@ -2149,8 +3249,50 @@
     ]));
     rows.push('');
 
-    // BÖLÜM 5: KAPI VE PENCERE BOŞLUKLARI
-    rows.push(csvRow(['5. KAPI VE PENCERE BOŞLUK LİSTESİ']));
+    // BÖLÜM 5: KİRİŞ BAZLI DETAYLI BETON CETVELİ
+    rows.push(csvRow(['5. KİRİŞ BAZLI DETAYLI BETON METRAJI']));
+    rows.push(csvRow(['Kod', 'Ad', 'Uzunluk (m)', 'En (cm)', 'Boy / Yükseklik (cm)', 'Efektif Yükseklik (cm)', 'Kiriş Betonu (m³)']));
+
+    for (const beam of beams) {
+      const bs = m.beamStats.get(beam.id);
+      if (!bs) continue;
+      rows.push(csvRow([
+        getItemShortTag(beam),
+        getItemDisplayName(beam),
+        csvNum(bs.lenM, 2),
+        csvNum(bs.widthCm, 0),
+        csvNum(bs.heightCm, 0),
+        csvNum(bs.effectiveHeightCm, 0),
+        csvNum(bs.concreteVolM3, 3),
+      ]));
+    }
+
+    rows.push(csvRow(['TOPLAM', `${m.beamCount} kiriş`, csvNum(m.beamTotalLenM, 2), '-', '-', '-', csvNum(m.beamConcreteVolM3, 3)]));
+    rows.push('');
+
+    // BÖLÜM 6: DÖŞEME BAZLI DETAYLI BETON CETVELİ
+    rows.push(csvRow(['6. DÖŞEME BAZLI DETAYLI BETON METRAJI']));
+    rows.push(csvRow(['Kod', 'Ad', 'En (m)', 'Boy (m)', 'Alan (m²)', 'Kalınlık (cm)', 'Döşeme Betonu (m³)']));
+
+    for (const slab of slabs) {
+      const ss = m.slabStats.get(slab.id);
+      if (!ss) continue;
+      rows.push(csvRow([
+        getItemShortTag(slab),
+        getItemDisplayName(slab),
+        ss.widthM !== null ? csvNum(ss.widthM, 2) : '-',
+        ss.lengthM !== null ? csvNum(ss.lengthM, 2) : '-',
+        ss.areaM2 !== null ? csvNum(ss.areaM2, 2) : '0,00',
+        csvNum(ss.thicknessCm, 0),
+        csvNum(ss.concreteVolM3, 3),
+      ]));
+    }
+
+    rows.push(csvRow(['TOPLAM', `${m.slabCount} döşeme`, '-', '-', csvNum(m.slabTotalAreaM2, 2), '-', csvNum(m.slabConcreteVolM3, 3)]));
+    rows.push('');
+
+    // BÖLÜM 7: KAPI VE PENCERE BOŞLUKLARI
+    rows.push(csvRow(['7. KAPI VE PENCERE BOŞLUK LİSTESİ']));
     rows.push(csvRow(['Kod', 'Tür', 'Ad', 'Genişlik (m)', 'Yükseklik (m)', 'Boşluk Alanı (m²)', 'Bağlı Duvar']));
 
     for (const op of openings) {
@@ -2269,21 +3411,50 @@
       pushHistory();
       state.items.push(wallItem);
       state.selectedItemId = wallItem.id;
-    } else if (state.tool === 'column') {
-      const nearestWall = findNearestWallForOpening(p1, p2);
+    } else if (state.tool === 'column' || state.tool === 'column_round') {
+      const shape = state.tool === 'column_round' ? 'round' : 'rect';
+      const nearestWall = findNearestWallForColumn2D(p1, p2, shape);
       const colItem = {
         id,
         kind: 'column',
+        shape,
         points: [p1, p2],
         surfaceType: nearestWall ? nearestWall.surfaceType : state.defaultWallSurface,
         linkedWallId: nearestWall ? nearestWall.id : null,
-        deductMode: nearestWall ? 'wall' : 'auto',
+        deductMode: nearestWall ? 'wall' : 'none',
         heightM: null,
-        customLengthM: null,
+        sectionWidthCm: null,
+        sectionDepthCm: null,
+        diameterCm: null,
       };
       pushHistory();
       state.items.push(colItem);
       state.selectedItemId = colItem.id;
+    } else if (state.tool === 'beam') {
+      const beamItem = {
+        id,
+        kind: 'beam',
+        points: [p1, p2],
+        widthCm: null,
+        heightCm: null,
+        customLengthM: null,
+      };
+      pushHistory();
+      state.items.push(beamItem);
+      state.selectedItemId = beamItem.id;
+    } else if (state.tool === 'slab') {
+      const slabItem = {
+        id,
+        kind: 'slab',
+        points: [p1, p2],
+        thicknessCm: null,
+        customWidthM: null,
+        customLengthM: null,
+        customAreaM2: null,
+      };
+      pushHistory();
+      state.items.push(slabItem);
+      state.selectedItemId = slabItem.id;
     } else if (state.tool === 'door' || state.tool === 'window') {
       const nearestWall = findNearestWallForOpening(p1, p2);
       const opItem = {
@@ -2371,7 +3542,14 @@
     const p2 = resolved.pt;
 
     const screenDist = dist(p1, p2) * state.view.scale;
-    if (screenDist < 5) {
+    if (state.tool === 'slab' || state.tool === 'column') {
+      const sw = Math.abs(p2.x - p1.x) * state.view.scale;
+      const sh = Math.abs(p2.y - p1.y) * state.view.scale;
+      if (sw < 5 || sh < 5) {
+        showToast(`${state.tool === 'slab' ? 'Döşeme' : 'Dikdörtgen kolon'} için çapraz iki köşe seçin (en ve boy sıfır olamaz).`);
+        return;
+      }
+    } else if (screenDist < 5) {
       showToast('İkinci nokta ilk noktaya çok yakın — farklı bir nokta seçin.');
       return;
     }
@@ -2556,7 +3734,7 @@
 
   // Referans & Parametre Girdileri
   refLengthInput.addEventListener('input', () => {
-    const val = parseFloat(refLengthInput.value);
+    const val = parseNum(refLengthInput.value);
     state.refLength = Number.isFinite(val) && val > 0 ? val : null;
     updateInspector();
     updateStageBanner();
@@ -2586,7 +3764,7 @@
 
   function bindNumericInput(inputEl, propName, fallback) {
     inputEl.addEventListener('input', () => {
-      const val = parseFloat(inputEl.value);
+      const val = parseNum(inputEl.value);
       state[propName] = Number.isFinite(val) && val >= 0 ? val : fallback;
       updateInspector();
       render();
@@ -2599,6 +3777,12 @@
   bindNumericInput(doorHeightInput, 'doorHeightM', 0);
   bindNumericInput(windowHeightInput, 'windowHeightM', 0);
   bindNumericInput(paintCoatsInput, 'paintCoats', 1);
+  bindNumericInput(defaultColWidthInput, 'defaultColumnWidthCm', 30);
+  bindNumericInput(defaultColDepthInput, 'defaultColumnDepthCm', 60);
+  bindNumericInput(defaultRoundColDiaInput, 'defaultRoundColDiaCm', 40);
+  bindNumericInput(defaultBeamWidthInput, 'defaultBeamWidthCm', 30);
+  bindNumericInput(defaultBeamHeightInput, 'defaultBeamHeightCm', 60);
+  bindNumericInput(defaultSlabThicknessInput, 'defaultSlabThicknessCm', 12);
 
   defaultWallSurfaceSelect.addEventListener('change', () => {
     state.defaultWallSurface = defaultWallSurfaceSelect.value;
@@ -2607,6 +3791,12 @@
   deductOpeningsToggle.addEventListener('change', () => {
     state.deductOpenings = deductOpeningsToggle.checked;
     updateInspector();
+  });
+
+  deductSlabFromBeamToggle.addEventListener('change', () => {
+    state.deductSlabFromBeam = deductSlabFromBeamToggle.checked;
+    updateInspector();
+    render();
   });
 
   // -----------------------------
@@ -2670,6 +3860,9 @@
       case 'd':
       case 'w': setTool('wall'); break;
       case 'c': setTool('column'); break;
+      case 'o': setTool('column_round'); break;
+      case 'b': setTool('beam'); break;
+      case 'f': setTool('slab'); break;
       case 'k': setTool('door'); break;
       case 'p': setTool('window'); break;
       case 's': setTool('select'); break;

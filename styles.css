@@ -14,6 +14,8 @@
   --color-reference: #9333ea;
   --color-wall: #dc2626;
   --color-column: #334155;
+  --color-beam: #d97706;
+  --color-slab: #0d9488;
   --color-door: #16a34a;
   --color-window: #0284c7;
 
@@ -324,6 +326,25 @@ select {
       #334155 4px,
       #64748b 4px,
       #64748b 7px);
+}
+
+.swatch-column-round {
+  border-radius: 50%;
+  background: repeating-linear-gradient(-45deg,
+      #334155,
+      #334155 4px,
+      #64748b 4px,
+      #64748b 7px);
+}
+
+.swatch-beam {
+  background: var(--color-beam);
+}
+
+.swatch-slab {
+  background: rgba(13, 148, 136, 0.22);
+  border: 2px dashed var(--color-slab);
+  box-shadow: none;
 }
 
 .swatch-door {
@@ -1255,6 +1276,11 @@ select {
   background: var(--surface-muted);
 }
 
+.material-concrete {
+  background: #f0fdfa;
+  border-color: #99f6e4;
+}
+
 .material-brick {
   background: #fff7ed;
   border-color: #fed7aa;
@@ -1295,29 +1321,11 @@ select {
 .dot-reference { background: var(--color-reference); }
 .dot-wall { background: var(--color-wall); }
 .dot-column { background: var(--color-column); border-radius: 2px; }
+.dot-column-round { background: var(--color-column); border-radius: 50%; }
+.dot-beam { background: var(--color-beam); border-radius: 2px; }
+.dot-slab { background: rgba(13, 148, 136, 0.35); border: 1.5px solid var(--color-slab); border-radius: 2px; }
 .dot-door { background: var(--color-door); }
 .dot-window { background: var(--color-window); }
-
-.dot-wall-ext {
-  background: var(--color-wall-ext);
-}
-
-.dot-wall-int {
-  background: var(--color-wall-int);
-}
-
-.dot-column {
-  background: var(--color-column);
-  border-radius: 2px;
-}
-
-.dot-door {
-  background: var(--color-door);
-}
-
-.dot-window {
-  background: var(--color-window);
-}
 
 /* Stroke List */
 .list-card {
